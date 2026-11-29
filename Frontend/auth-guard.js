@@ -1,37 +1,9 @@
 (() => {
-    const sessionKey = "pawfectDemoAuthSession";
-    const accountsKey = "pawfectDemoAccounts";
     const loginUrl = new URL("Login_Signup/login.html", document.currentScript.src);
 
-    function hasValidSession() {
-        try {
-            const session = JSON.parse(sessionStorage.getItem(sessionKey));
-            if (
-                !session ||
-                session.purpose !== "pawfect-demo-login" ||
-                session.version !== 1 ||
-                typeof session.email !== "string" ||
-                !Number.isFinite(session.issuedAt)
-            ) {
-                return false;
-            }
-
-            const storedAccounts = localStorage.getItem(accountsKey);
-            const accounts = storedAccounts ? JSON.parse(storedAccounts) : [];
-            return Array.isArray(accounts) && accounts.some(account =>
-                account &&
-                account.email === session.email &&
-                typeof account.salt === "string" &&
-                typeof account.passwordHash === "string"
-            );
-        } catch (error) {
-            console.error("Could not validate the Pawfect demo session.", error);
-            return false;
-        }
-    }
-
+    // not logged in (or token expired) -> go to the login page, then come back here
     function requireSession() {
-        if (hasValidSession()) {
+        if (window.PawfectApi && PawfectApi.isLoggedIn()) {
             return true;
         }
 
@@ -48,9 +20,15 @@
 
     window.addEventListener("pageshow", requireSession);
     window.addEventListener("popstate", requireSession);
-    window.addEventListener("storage", event => {
-        if (event.key === accountsKey || event.key === sessionKey) {
-            requireSession();
-        }
-    });
+
+    // ask the server too: the account may have been blocked or the token cancelled
+    PawfectApi.request("/auth/me", { auth: true })
+        .then(data => PawfectApi.saveUser(data.user))
+        .catch(error => {
+            if (error.status === 401) {
+                PawfectApi.clearSession();
+                requireSession();
+            }
+            // if the server is just unreachable we keep the person on the page
+        });
 })();

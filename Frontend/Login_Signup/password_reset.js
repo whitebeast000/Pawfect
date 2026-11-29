@@ -1,8 +1,7 @@
 (() => {
-    const accountsKey = "pawfectDemoAccounts";
     const resetKey = "pawfectPendingPasswordReset";
     const resetPurpose = "password-reset";
-    const verifiedLifetime = 10 * 60 * 1000;
+    const verifiedLifetime = 10 * 60 * 1000;   // same as the 10-minute reset token on the server
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const step = document.body.dataset.resetStep;
     let timer;
@@ -13,37 +12,13 @@
         element.hidden = false;
     }
 
-    function readAccounts() {
-        const stored = localStorage.getItem(accountsKey);
-        const accounts = stored ? JSON.parse(stored) : [];
-        if (!Array.isArray(accounts)) {
-            throw new Error("Stored demo accounts have an invalid format.");
-        }
-        return accounts;
-    }
-
-    function randomHex(length) {
-        const bytes = crypto.getRandomValues(new Uint8Array(length));
-        return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-    }
-
-    function makeOtp() {
-        const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-        return value.toString().padStart(6, "0");
-    }
-
-    async function hashPassword(password, salt) {
-        if (!crypto.subtle) {
-            throw new Error("Password hashing needs a secure browser context. Open this project through localhost.");
-        }
-        const data = new TextEncoder().encode(`${salt}:${password}`);
-        const digest = await crypto.subtle.digest("SHA-256", data);
-        return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    }
-
     function readResetState() {
         const stored = sessionStorage.getItem(resetKey);
         return stored ? JSON.parse(stored) : null;
+    }
+
+    function saveResetState(state) {
+        sessionStorage.setItem(resetKey, JSON.stringify(state));
     }
 
     function validResetState(state, expectedStage) {
@@ -60,23 +35,21 @@
         sessionStorage.removeItem(resetKey);
     }
 
-    function findAccount(accounts, email) {
-        return accounts.find(account => account && account.email === email);
-    }
-
     function maskEmail(email) {
         const [local, domain] = email.split("@");
         const visible = local[0] || "";
         return `${visible}${"*".repeat(Math.max(3, local.length - visible.length))}@${domain}`;
     }
 
+    /* ---------- Step 1: enter your email ---------- */
     function initializeEmailStep() {
         const form = document.getElementById("reset-email-form");
         const emailInput = document.getElementById("reset-email");
         const message = document.getElementById("reset-email-message");
+        const submitButton = form.querySelector('button[type="submit"]');
 
         clearResetState();
-        form.addEventListener("submit", event => {
+        form.addEventListener("submit", async event => {
             event.preventDefault();
             message.hidden = true;
             const email = emailInput.value.trim().toLowerCase();
@@ -90,34 +63,30 @@
                 return;
             }
 
+            submitButton.disabled = true;
             try {
-                clearResetState();
-                const account = findAccount(readAccounts(), email);
-                if (!account) {
-                    showMessage(
-                        message,
-                        "If this email belongs to a registered demo account, you can continue with the simulated reset flow.",
-                        false
-                    );
-                    return;
-                }
-
-                const resetState = {
+                // the server answers the same way whether or not the email exists
+                const data = await PawfectApi.request("/auth/forgot-password", {
+                    method: "POST",
+                    body: { email }
+                });
+                saveResetState({
                     purpose: resetPurpose,
                     stage: "otp",
-                    email: account.email,
-                    code: makeOtp(),
-                    expiresAt: Date.now() + 60000,
-                    attempts: 0
-                };
-                sessionStorage.setItem(resetKey, JSON.stringify(resetState));
+                    email,
+                    expiresAt: Date.now() + data.expires_in * 1000,
+                    devOtp: data.dev_otp || null
+                });
                 window.location.href = "reset_otp.html";
             } catch (error) {
-                showMessage(message, `Could not start the demo password reset: ${error.message}`);
+                showMessage(message, error.message);
+            } finally {
+                submitButton.disabled = false;
             }
         });
     }
 
+    /* ---------- Step 2: enter the 6-digit code ---------- */
     function initializeOtpStep() {
         const form = document.getElementById("reset-otp-form");
         const message = document.getElementById("reset-otp-message");
@@ -126,21 +95,38 @@
         const resendButton = document.getElementById("reset-resend-button");
         const verifyButton = document.getElementById("reset-verify-button");
         const showCodeButton = document.getElementById("reset-show-code-button");
+        const devPanel = document.querySelector(".otp-dev");
         const devCode = document.getElementById("reset-dev-code");
         const devCodeValue = document.getElementById("reset-dev-code-value");
         let resetState;
+        let busy = false;
 
         function redirectToEmailStep() {
             clearResetState();
             window.location.replace("forgot_password.html");
         }
 
-        function saveResetState() {
-            sessionStorage.setItem(resetKey, JSON.stringify(resetState));
+        // the "development OTP" box only shows while the backend has no email service connected
+        function updateCodeHelper() {
+            if (resetState.devOtp) {
+                devCodeValue.textContent = resetState.devOtp;
+                devPanel.hidden = false;
+            } else {
+                devPanel.hidden = true;
+            }
         }
 
-        function updateCodeHelper() {
-            devCodeValue.textContent = resetState.code;
+        function stopTimer() {
+            if (timer) {
+                window.clearInterval(timer);
+                timer = undefined;
+            }
+        }
+
+        function startTimer() {
+            stopTimer();
+            timer = window.setInterval(updateCountdown, 250);
+            updateCountdown();
         }
 
         function updateCountdown() {
@@ -148,15 +134,19 @@
             countdown.textContent = String(remaining);
             resendButton.disabled = remaining > 0;
             if (remaining === 0) {
-                showMessage(
-                    message,
-                    resetState.attempts >= 5
-                        ? "This code has reached its five-attempt limit. Resend a code to continue."
-                        : "This code has expired. Resend a code to continue."
-                );
-                window.clearInterval(timer);
-                timer = undefined;
+                showMessage(message, "This code has expired. Resend a code to continue.");
+                stopTimer();
             }
+        }
+
+        // the server says this code can't be used any more: allow "resend" straight away
+        function expireNow(text) {
+            resetState.expiresAt = Date.now();
+            saveResetState(resetState);
+            stopTimer();
+            countdown.textContent = "0";
+            resendButton.disabled = false;
+            showMessage(message, text);
         }
 
         function clearInputs() {
@@ -166,13 +156,12 @@
             inputs[0].focus();
         }
 
-        function verifyCode() {
-            if (Date.now() >= resetState.expiresAt) {
-                updateCountdown();
+        async function verifyCode() {
+            if (busy) {
                 return;
             }
-            if (resetState.attempts >= 5) {
-                showMessage(message, "This code has reached its five-attempt limit. Resend a code when the timer ends.");
+            if (Date.now() >= resetState.expiresAt) {
+                updateCountdown();
                 return;
             }
 
@@ -181,39 +170,61 @@
                 showMessage(message, "Enter all six digits of the verification code.");
                 return;
             }
-            if (entered !== resetState.code) {
-                resetState.attempts += 1;
-                try {
-                    saveResetState();
-                } catch (error) {
-                    showMessage(message, `Could not save the verification attempt: ${error.message}`);
-                    return;
-                }
+
+            busy = true;
+            verifyButton.disabled = true;
+            try {
+                const data = await PawfectApi.request("/auth/verify-reset-otp", {
+                    method: "POST",
+                    body: { email: resetState.email, code: entered }
+                });
+                // keep only what the next page needs: who, and the short-lived reset token
+                saveResetState({
+                    purpose: resetPurpose,
+                    stage: "verified",
+                    email: resetState.email,
+                    resetToken: data.reset_token,
+                    verifiedAt: Date.now()
+                });
+                window.location.href = "new_password.html";
+                return;
+            } catch (error) {
                 clearInputs();
-                showMessage(
-                    message,
-                    resetState.attempts >= 5
-                        ? "Incorrect code. You have used all five attempts. Resend a code when the timer ends."
-                        : `Incorrect code. ${5 - resetState.attempts} attempt${resetState.attempts === 4 ? "" : "s"} remaining.`
-                );
+                const reason = error.data && error.data.code;
+                if (reason === "expired" || reason === "too_many" || reason === "no_code") {
+                    expireNow(error.message);
+                } else {
+                    showMessage(message, error.message);
+                }
+            }
+            busy = false;
+            verifyButton.disabled = false;
+        }
+
+        async function resendCode() {
+            if (busy || Date.now() < resetState.expiresAt) {
                 return;
             }
 
+            busy = true;
+            resendButton.disabled = true;
             try {
-                if (!findAccount(readAccounts(), resetState.email)) {
-                    redirectToEmailStep();
-                    return;
-                }
-                resetState.stage = "verified";
-                resetState.verifiedAt = Date.now();
-                delete resetState.code;
-                delete resetState.expiresAt;
-                delete resetState.attempts;
-                saveResetState();
-                window.location.href = "new_password.html";
+                const data = await PawfectApi.request("/auth/forgot-password", {
+                    method: "POST",
+                    body: { email: resetState.email }
+                });
+                resetState.expiresAt = Date.now() + data.expires_in * 1000;
+                resetState.devOtp = data.dev_otp || null;
+                saveResetState(resetState);
+                updateCodeHelper();
+                clearInputs();
+                message.hidden = true;
+                startTimer();
             } catch (error) {
-                showMessage(message, `Could not verify the demo reset code: ${error.message}`);
+                showMessage(message, error.message);
+                resendButton.disabled = false;
             }
+            busy = false;
         }
 
         function handleInput(event) {
@@ -247,24 +258,12 @@
 
         try {
             resetState = readResetState();
-            if (
-                !validResetState(resetState, "otp") ||
-                !/^\d{6}$/.test(resetState.code) ||
-                !Number.isFinite(resetState.expiresAt) ||
-                !Number.isInteger(resetState.attempts) ||
-                resetState.attempts < 0 ||
-                resetState.attempts > 5
-            ) {
-                redirectToEmailStep();
-                return;
-            }
-            if (!findAccount(readAccounts(), resetState.email)) {
+            if (!validResetState(resetState, "otp") || !Number.isFinite(resetState.expiresAt)) {
                 redirectToEmailStep();
                 return;
             }
         } catch (error) {
-            clearResetState();
-            window.location.replace("forgot_password.html");
+            redirectToEmailStep();
             return;
         }
 
@@ -293,28 +292,7 @@
             showCodeButton.setAttribute("aria-expanded", String(!isVisible));
             showCodeButton.textContent = isVisible ? "Show development OTP" : "Hide development OTP";
         });
-        resendButton.addEventListener("click", () => {
-            if (Date.now() < resetState.expiresAt) {
-                return;
-            }
-            try {
-                if (!findAccount(readAccounts(), resetState.email)) {
-                    redirectToEmailStep();
-                    return;
-                }
-                resetState.code = makeOtp();
-                resetState.expiresAt = Date.now() + 60000;
-                resetState.attempts = 0;
-                saveResetState();
-                updateCodeHelper();
-                clearInputs();
-                message.hidden = true;
-                timer = window.setInterval(updateCountdown, 250);
-                updateCountdown();
-            } catch (error) {
-                showMessage(message, `Could not issue a new demo code: ${error.message}`);
-            }
-        });
+        resendButton.addEventListener("click", resendCode);
 
         updateCountdown();
         if (!timer && Date.now() < resetState.expiresAt) {
@@ -323,6 +301,7 @@
         inputs[0].focus();
     }
 
+    /* ---------- Step 3: choose the new password ---------- */
     function initializePasswordStep() {
         const form = document.getElementById("new-password-form");
         const passwordInput = document.getElementById("new-password");
@@ -334,9 +313,9 @@
             resetState = readResetState();
             if (
                 !validResetState(resetState, "verified") ||
+                typeof resetState.resetToken !== "string" ||
                 !Number.isFinite(resetState.verifiedAt) ||
-                Date.now() - resetState.verifiedAt > verifiedLifetime ||
-                !findAccount(readAccounts(), resetState.email)
+                Date.now() - resetState.verifiedAt > verifiedLifetime
             ) {
                 clearResetState();
                 window.location.replace("forgot_password.html");
@@ -371,33 +350,20 @@
             const submitButton = form.querySelector('button[type="submit"]');
             submitButton.disabled = true;
             try {
-                const currentState = readResetState();
-                if (
-                    !validResetState(currentState, "verified") ||
-                    currentState.email !== resetState.email ||
-                    !Number.isFinite(currentState.verifiedAt) ||
-                    Date.now() - currentState.verifiedAt > verifiedLifetime
-                ) {
-                    clearResetState();
-                    window.location.replace("forgot_password.html");
-                    return;
-                }
-
-                const accounts = readAccounts();
-                const accountIndex = accounts.findIndex(account => account && account.email === resetState.email);
-                if (accountIndex < 0) {
-                    clearResetState();
-                    window.location.replace("forgot_password.html");
-                    return;
-                }
-                const salt = randomHex(16);
-                const passwordHash = await hashPassword(password, salt);
-                accounts[accountIndex] = { ...accounts[accountIndex], salt, passwordHash };
-                localStorage.setItem(accountsKey, JSON.stringify(accounts));
+                await PawfectApi.request("/auth/reset-password", {
+                    method: "POST",
+                    body: { reset_token: resetState.resetToken, password }
+                });
                 clearResetState();
                 window.location.replace("login.html");
             } catch (error) {
-                showMessage(message, `Could not update the demo password: ${error.message}`);
+                if (error.status === 400) {
+                    // the reset token ran out: start again
+                    clearResetState();
+                    window.location.replace("forgot_password.html");
+                    return;
+                }
+                showMessage(message, error.message);
             } finally {
                 submitButton.disabled = false;
             }

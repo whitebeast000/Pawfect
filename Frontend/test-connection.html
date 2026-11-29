@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pawfect connection test</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; color: #4a2f2a; line-height: 1.5; }
+        h1 { margin-bottom: 4px; }
+        code { background: #f3e6df; padding: 2px 6px; border-radius: 4px; }
+        .check { border: 1px solid #e6d3ca; border-radius: 10px; padding: 12px 16px; margin: 12px 0; }
+        .check strong { display: block; }
+        .check small { display: block; color: #7d5f57; margin-top: 4px; }
+        .PASS { border-left: 6px solid #3f8a4a; }
+        .FAIL { border-left: 6px solid #c0392b; }
+        .INFO { border-left: 6px solid #d9a441; }
+        .summary { font-size: 18px; font-weight: bold; margin-top: 20px; }
+    </style>
+    <script src="api.js"></script>
+</head>
+<body>
+    <h1>Pawfect connection test</h1>
+    <p>Front end: <code id="origin"></code><br>Backend: <code id="backend"></code></p>
+
+    <div id="results"></div>
+    <p class="summary" id="summary">Running...</p>
+
+    <script>
+        const results = document.getElementById("results");
+        let failed = 0;
+
+        document.getElementById("origin").textContent = location.origin;
+        document.getElementById("backend").textContent = PawfectApi.API_URL;
+
+        function show(status, title, detail) {
+            if (status === "FAIL") failed++;
+            const box = document.createElement("div");
+            box.className = "check " + status;
+            box.innerHTML = "<strong>" + status + " - " + title + "</strong>" + (detail ? "<small>" + detail + "</small>" : "");
+            results.appendChild(box);
+        }
+
+        (async () => {
+            // 1. can the browser reach the backend?
+            let health = null;
+            try {
+                health = await PawfectApi.request("/health");
+                show("PASS", "The backend is running and the browser can reach it");
+            } catch (error) {
+                if (error.status === 0) {
+                    show("FAIL", "The browser cannot reach the backend",
+                        "Either it is not running (start it with: php -S 127.0.0.1:8000 -t public public/index.php), " +
+                        "or API_URL in api.js is wrong, or the backend blocked this page. " +
+                        "Check that " + location.origin + " is listed in ALLOWED_ORIGINS in Backend/.env, then restart the backend.");
+                } else if (error.data && error.data.database) {
+                    health = error.data;   // the backend answered, but its database check failed
+                    show("PASS", "The backend is running and the browser can reach it");
+                } else {
+                    show("FAIL", "The backend answered with an error", error.message);
+                }
+            }
+
+            // 2. can the backend reach Supabase?
+            if (health) {
+                if (health.database === "connected") {
+                    show("PASS", "The backend is connected to the Supabase database");
+                } else {
+                    show("FAIL", "The backend cannot reach the database",
+                        "Check DB_HOST, DB_USER, DB_PASSWORD and DB_PORT in Backend/.env (use the Session pooler details from Supabase), then restart the backend.");
+                }
+            }
+
+            // 3 + 4. is the person logged in, and does the server accept the login?
+            if (!PawfectApi.isLoggedIn()) {
+                show("INFO", "You are not logged in",
+                    "Log in through Login_Signup/login.html, then open this page again to test the login token.");
+            } else {
+                try {
+                    const data = await PawfectApi.request("/auth/me", { auth: true });
+                    show("PASS", "The server accepts your login",
+                        "Logged in as " + data.user.name + " (" + data.user.email + "), role: " + data.user.role);
+                } catch (error) {
+                    show("FAIL", "The server rejected your login", error.message + " - log in again.");
+                }
+            }
+
+            document.getElementById("summary").textContent = failed === 0
+                ? "Everything that can be checked here is connected."
+                : failed + " check(s) failed. Fix the first red one first.";
+        })();
+    </script>
+</body>
+</html>

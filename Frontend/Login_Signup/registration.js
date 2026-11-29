@@ -1,5 +1,4 @@
 (() => {
-    const accountsKey = "pawfectDemoAccounts";
     const pendingKey = "pawfectPendingRegistration";
     const form = document.getElementById("registration-form");
 
@@ -12,6 +11,8 @@
     const passwordInput = document.getElementById("password");
     const confirmInput = document.getElementById("confirm-password");
     const message = document.getElementById("registration-message");
+    const submitButton = form.querySelector('button[type="submit"]');
+    let submitting = false;
 
     function showMessage(text, isError = true) {
         message.textContent = text;
@@ -19,36 +20,11 @@
         message.hidden = false;
     }
 
-    function readAccounts() {
-        const stored = localStorage.getItem(accountsKey);
-        const accounts = stored ? JSON.parse(stored) : [];
-        if (!Array.isArray(accounts)) {
-            throw new Error("Stored demo accounts have an invalid format.");
-        }
-        return accounts;
-    }
-
-    function randomHex(length) {
-        const bytes = crypto.getRandomValues(new Uint8Array(length));
-        return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-    }
-
-    async function hashPassword(password, salt) {
-        if (!crypto.subtle) {
-            throw new Error("Password hashing needs a secure browser context. Open this project through localhost.");
-        }
-        const data = new TextEncoder().encode(`${salt}:${password}`);
-        const digest = await crypto.subtle.digest("SHA-256", data);
-        return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    }
-
-    function makeOtp() {
-        const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-        return value.toString().padStart(6, "0");
-    }
-
     form.addEventListener("submit", async event => {
         event.preventDefault();
+        if (submitting) {
+            return;
+        }
         message.hidden = true;
 
         const name = nameInput.value.trim();
@@ -76,28 +52,28 @@
             return;
         }
 
+        submitting = true;
+        submitButton.disabled = true;
         try {
-            const accounts = readAccounts();
-            if (accounts.some(account => account.email === email)) {
-                showMessage("A demo account already exists for this email. Please log in.");
-                return;
-            }
+            // the backend creates the account and emails a 6-digit code
+            const data = await PawfectApi.request("/auth/register", {
+                method: "POST",
+                body: { name, email, password }
+            });
 
-            const salt = randomHex(16);
-            const passwordHash = await hashPassword(password, salt);
-            const pending = {
+            // the OTP page only needs to know who is verifying and when the code runs out
+            sessionStorage.setItem(pendingKey, JSON.stringify({
                 name,
                 email,
-                salt,
-                passwordHash,
-                code: makeOtp(),
-                expiresAt: Date.now() + 60000,
-                attempts: 0
-            };
-            sessionStorage.setItem(pendingKey, JSON.stringify(pending));
+                expiresAt: Date.now() + data.expires_in * 1000,
+                devOtp: data.dev_otp || null
+            }));
             window.location.href = "otp.html";
         } catch (error) {
-            showMessage(`Could not start demo registration: ${error.message}`);
+            showMessage(error.message);
+        } finally {
+            submitting = false;
+            submitButton.disabled = false;
         }
     });
 })();

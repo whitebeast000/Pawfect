@@ -51,26 +51,9 @@
     return e;
   }
 
-  /* ---------- Storage (replace with API later) ---------- */
-  function seed() {
-    return [
-      { id: "a1", pet: "Luna", vet: "Dr. Ahmed", date: addDays(3),   time: "16:00", reason: "Regular checkup", status: "scheduled" },
-      { id: "a2", pet: "Max",  vet: "Dr. Sara",  date: addDays(14),  time: "11:30", reason: "Vaccination",     status: "scheduled" },
-      { id: "a3", pet: "Max",  vet: "Dr. Ahmed", date: addDays(-30), time: "10:00", reason: "Checkup",         status: "completed" }
-    ];
-  }
-  function save(list) {
-    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {}
-  }
-  function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) {}
-    var s = seed();
-    save(s);
-    return s;
-  }
+  /* ---------- Storage (saved on the backend through PawfectData) ---------- */
+  function save(list) { PawfectData.write("appointments", list); }
+  function load() { return PawfectData.read("appointments"); }
   function findById(id) {
     return load().filter(function (a) { return a.id === id; })[0];
   }
@@ -273,7 +256,7 @@
       var list = load();
       list.push(v);
       save(list);
-      window.location.href = "AppointmentConfirmed.html?id=" + encodeURIComponent(v.id);
+      PawfectData.go(function () { return "Appointmentconfirmed.html?id=" + encodeURIComponent(v.id); });
     });
 
     render();
@@ -315,13 +298,13 @@
           ? Object.assign({}, a, { vet: v.vet, date: v.date, time: v.time, reason: v.reason })
           : a;
       }));
-      window.location.href = "Appointments.html?msg=rescheduled";
+      PawfectData.go(function () { return "Appointments.html?msg=rescheduled"; });
     });
 
     $("cancelBtn").addEventListener("click", function () {
       if (!window.confirm("Cancel this appointment? This cannot be undone.")) return;
       save(load().filter(function (a) { return a.id !== appt.id; }));
-      window.location.href = "Appointments.html?msg=cancelled";
+      PawfectData.go(function () { return "Appointments.html?msg=cancelled"; });
     });
   }
 
@@ -348,7 +331,11 @@
   }
 
   /* ---------- Start ---------- */
-  if (page === "appointments") initAppointments();
-  else if (page === "reschedule") initReschedule();
-  else if (page === "confirmed") initConfirmed();
+  PawfectData.ready(["appointments"]).then(function () {
+    if ($("pet")) PawfectData.fillPets($("pet"));
+    if ($("vet")) PawfectData.fillVets($("vet"));
+    if (page === "appointments") initAppointments();
+    else if (page === "reschedule") initReschedule();
+    else if (page === "confirmed") initConfirmed();
+  }, function () {});
 })();

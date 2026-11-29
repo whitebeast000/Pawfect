@@ -45,40 +45,9 @@
   function isDone(t) { return t.doneDate === today(); }
   function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
-  /* ---------- Storage (replace with API later) ---------- */
-  var memory = null;   // used only if the browser blocks localStorage
-
-  function seed() {
-    var d = today();
-    return [
-      { id: "t1", name: "Breakfast",    category: "feeding",  pet: "", time: "08:00", doneDate: d  },
-      { id: "t2", name: "Lunch",        category: "feeding",  pet: "", time: "13:00", doneDate: d  },
-      { id: "t3", name: "Dinner",       category: "feeding",  pet: "", time: "19:00", doneDate: "" },
-      { id: "t4", name: "Treat",        category: "feeding",  pet: "", time: "21:00", doneDate: "" },
-      { id: "t5", name: "Morning walk", category: "activity", pet: "", time: "07:00", doneDate: d  },
-      { id: "t6", name: "Park play",    category: "activity", pet: "", time: "17:00", doneDate: "" },
-      { id: "t7", name: "Training",     category: "activity", pet: "", time: "18:00", doneDate: "" },
-      { id: "t8", name: "Water refill", category: "health",   pet: "", time: "15:00", doneDate: d  },
-      { id: "t9", name: "Medicine",     category: "health",   pet: "", time: "20:00", doneDate: "" }
-    ];
-  }
-  function save(list) {
-    memory = list;
-    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {}
-  }
-  function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch (e) {}
-    if (memory) return memory;
-    var s = seed();
-    save(s);
-    return s;
-  }
+  /* ---------- Storage (saved on the backend through PawfectData) ---------- */
+  function save(list) { PawfectData.write("care", list); }
+  function load() { return PawfectData.read("care"); }
   function findById(id) {
     return load().filter(function (t) { return t.id === id; })[0];
   }
@@ -143,7 +112,7 @@
       li.appendChild(el("time", "task-time", formatTime(t.time)));
 
       var edit = el("a", "task-edit");
-      edit.href = "AddTask.html?id=" + encodeURIComponent(t.id);
+      edit.href = "Addtask.html?id=" + encodeURIComponent(t.id);
       edit.setAttribute("aria-label", "Edit " + t.name);
       edit.title = "Edit task";
       edit.appendChild(el("i", "bi bi-pencil"));
@@ -167,7 +136,7 @@
       if (!tasks.length) {
         var empty = el("li", "task-empty", "No tasks yet. ");
         var add = el("a", null, "Add one");
-        add.href = "AddTask.html?category=" + cat.key;
+        add.href = "Addtask.html?category=" + cat.key;
         empty.appendChild(add);
         list.appendChild(empty);
       } else {
@@ -341,13 +310,13 @@
         save(load().map(function (t) {
           return t.id === editing.id ? Object.assign({}, t, v) : t;
         }));
-        window.location.href = "DailyCare.html?msg=updated";
+        PawfectData.go(function () { return "DailyCare.html?msg=updated"; });
       } else {
         var list = load();
         list.push({ id: makeId(), name: v.name, category: v.category,
                     pet: v.pet, time: v.time, doneDate: "" });
         save(list);
-        window.location.href = "DailyCare.html?msg=added";
+        PawfectData.go(function () { return "DailyCare.html?msg=added"; });
       }
     });
 
@@ -355,12 +324,15 @@
       if (!editing) return;
       if (!window.confirm("Delete this task? This cannot be undone.")) return;
       save(load().filter(function (t) { return t.id !== editing.id; }));
-      window.location.href = "DailyCare.html?msg=deleted";
+      PawfectData.go(function () { return "DailyCare.html?msg=deleted"; });
     });
   }
 
   /* ---------- Start ---------- */
   // Detect the page by what is on it (works even without data-page on <body>)
-  if ($("careGrid")) initCare();
-  else if ($("taskForm")) initTask();
+  PawfectData.ready(["care"]).then(function () {
+    if ($("pet")) PawfectData.fillPets($("pet"));
+    if ($("careGrid")) initCare();
+    else if ($("taskForm")) initTask();
+  }, function () {});
 })();

@@ -87,35 +87,9 @@
     return { text: formatDate(r.date), cls: "badge badge--ok" };
   }
 
-  /* ---------- Storage (replace with API later) ---------- */
-  var memory = null;   // used only if the browser blocks localStorage
-
-  function seed() {
-    return [
-      { id: "r1", pet: "Max",  type: "vaccination", name: "Vaccination", details: "Rabies booster",  date: addDays(3),  time: "",      done: false },
-      { id: "r2", pet: "Luna", type: "medicine",    name: "Medicine",    details: "Antibiotic",      date: addDays(0),  time: "20:00", done: false },
-      { id: "r3", pet: "Max",  type: "grooming",    name: "Grooming",    details: "Bath & trim",     date: addDays(1),  time: "",      done: false },
-      { id: "r4", pet: "Luna", type: "vet",         name: "Vet visit",   details: "Dr. Ahmed",       date: addDays(10), time: "16:00", done: false },
-      { id: "r5", pet: "Max",  type: "vaccination", name: "Distemper",   details: "Booster overdue", date: addDays(-2), time: "",      done: false }
-    ];
-  }
-  function save(list) {
-    memory = list;
-    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {}
-  }
-  function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch (e) {}
-    if (memory) return memory;
-    var s = seed();
-    save(s);
-    return s;
-  }
+  /* ---------- Storage (saved on the backend through PawfectData) ---------- */
+  function save(list) { PawfectData.write("reminders", list); }
+  function load() { return PawfectData.read("reminders"); }
   function findById(id) {
     return load().filter(function (r) { return r.id === id; })[0];
   }
@@ -149,7 +123,7 @@
       var li = el("li", "reminder" + (r.done ? " reminder--done" : ""));
 
       var link = el("a", "reminder-link");
-      link.href = "NewReminder.html?id=" + encodeURIComponent(r.id);
+      link.href = "Newreminder.html?id=" + encodeURIComponent(r.id);
       link.setAttribute("aria-label", "Open reminder: " + titleOf(r));
 
       link.appendChild(el("span", "reminder-icon", typeOf(r.type).icon));
@@ -177,7 +151,7 @@
     if (!active.length) {
       var empty = el("li", "list-empty", "No reminders yet. ");
       var add = el("a", null, "Create your first one");
-      add.href = "NewReminder.html";
+      add.href = "Newreminder.html";
       empty.appendChild(add);
       activeList.appendChild(empty);
     } else {
@@ -344,14 +318,14 @@
         save(load().map(function (r) {
           return r.id === editing.id ? Object.assign({}, r, v) : r;
         }));
-        window.location.href = "Reminders.html?msg=updated";
+        PawfectData.go(function () { return "Reminders.html?msg=updated"; });
       } else {
         v.id = makeId();
         v.done = false;
         var list = load();
         list.push(v);
         save(list);
-        window.location.href = "Reminders.html?msg=added";
+        PawfectData.go(function () { return "Reminders.html?msg=added"; });
       }
     });
 
@@ -361,18 +335,21 @@
       save(load().map(function (r) {
         return r.id === editing.id ? Object.assign({}, r, { done: nowDone }) : r;
       }));
-      window.location.href = "Reminders.html?msg=" + (nowDone ? "done" : "reopened");
+      PawfectData.go(function () { return "Reminders.html?msg=" + (nowDone ? "done" : "reopened"); });
     });
 
     $("deleteBtn").addEventListener("click", function () {
       if (!editing) return;
       if (!window.confirm("Delete this reminder? This cannot be undone.")) return;
       save(load().filter(function (r) { return r.id !== editing.id; }));
-      window.location.href = "Reminders.html?msg=deleted";
+      PawfectData.go(function () { return "Reminders.html?msg=deleted"; });
     });
   }
 
   /* ---------- Start (page is detected by what is on it) ---------- */
-  if ($("reminderList")) initList();
-  else if ($("reminderForm")) initForm();
+  PawfectData.ready(["reminders"]).then(function () {
+    if ($("pet")) PawfectData.fillPets($("pet"));
+    if ($("reminderList")) initList();
+    else if ($("reminderForm")) initForm();
+  }, function () {});
 })();

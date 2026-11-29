@@ -675,7 +675,12 @@
 
     $("logoutBtn").addEventListener("click", function () {
       if (!window.confirm("Log out of PawCare?")) return;
-      try { localStorage.removeItem("token"); localStorage.removeItem(USER_KEY); } catch (e) {}
+      try {
+        sessionStorage.removeItem("pawfectToken");
+        sessionStorage.removeItem("pawfectUser");
+        localStorage.removeItem("token");
+        localStorage.removeItem(USER_KEY);
+      } catch (e) {}
       window.location.href = LOGIN;
     });
 

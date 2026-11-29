@@ -1,33 +1,34 @@
-
-const pets = [
-    {
-        name: "Bella",
-        breed: "Golden Retriever",
-        details: "Age: 2 years · Weight: 24 kg",
-        status: "Healthy",
-        image: "../Images/avatar.jpg",
-        profileUrl: "../PetProfile/petprofile.html?pet=Bella"
-    },
-    {
-        name: "Luna",
-        breed: "Persian Cat",
-        details: "Age: 1 year · Weight: 4 kg",
-        status: "Healthy",
-        image: "../Images/avatar.jpg",
-        profileUrl: "../PetProfile/petprofile.html?pet=Luna"
-    },
-    {
-        name: "Max",
-        breed: "Beagle",
-        details: "Age: 3 years · Weight: 12 kg",
-        status: "Healthy",
-        image: "../Images/avatar.jpg",
-        profileUrl: "../PetProfile/petprofile.html?pet=Max"
-    }
-];
+// MyPet.js - the "My Pets" list, loaded from the backend
 
 const petsContainer = document.getElementById("pets-container");
 const petTemplate = document.getElementById("pet-template");
+
+// "2 years", "8 months" ... worked out from the date of birth
+function ageText(dob) {
+    if (!dob) {
+        return "";
+    }
+    const months = Math.floor((Date.now() - new Date(dob + "T00:00:00")) / (1000 * 60 * 60 * 24 * 30.44));
+    if (months < 0) {
+        return "";
+    }
+    if (months < 12) {
+        return months + (months === 1 ? " month" : " months");
+    }
+    const years = Math.floor(months / 12);
+    return years + (years === 1 ? " year" : " years");
+}
+
+function detailsOf(pet) {
+    const parts = [];
+    if (ageText(pet.dob)) {
+        parts.push("Age: " + ageText(pet.dob));
+    }
+    if (pet.weight) {
+        parts.push("Weight: " + pet.weight + " kg");
+    }
+    return parts.join(" · ") || pet.species;
+}
 
 function renderPets(list) {
     if (!petsContainer || !petTemplate) {
@@ -36,6 +37,14 @@ function renderPets(list) {
     }
 
     petsContainer.innerHTML = "";
+
+    if (list.length === 0) {
+        const empty = document.createElement("p");
+        empty.style.cssText = "grid-column: 1 / -1; color: #8f6b64;";
+        empty.innerHTML = 'You have no pets yet. <a href="../AddPet/addpet.html">Add your first pet</a>.';
+        petsContainer.appendChild(empty);
+        return;
+    }
 
     list.forEach(function (pet) {
         const card = petTemplate.content.cloneNode(true);
@@ -56,4 +65,15 @@ function renderPets(list) {
     });
 }
 
-renderPets(pets);
+PawfectData.ready([]).then(function () {
+    renderPets(PawfectData.read("pets").map(function (pet) {
+        return {
+            name: pet.name,
+            breed: pet.breed || pet.species,
+            details: detailsOf(pet),
+            status: pet.status,
+            image: pet.photo || "../Images/avatar.jpg",
+            profileUrl: "../PetProfile/petprofile.html?pet=" + encodeURIComponent(pet.name) + "&id=" + pet.id
+        };
+    }));
+}, function () {});

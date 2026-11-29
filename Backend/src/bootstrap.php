@@ -39,6 +39,7 @@ require __DIR__ . '/Jwt.php';
 require __DIR__ . '/Auth.php';
 require __DIR__ . '/Mailer.php';
 require __DIR__ . '/Otp.php';
+require __DIR__ . '/Resources.php';
 
 // ---------- 3. CORS: which websites may call this API ----------
 $allowedOrigins = array_map('trim', explode(',', env('ALLOWED_ORIGINS', '')));

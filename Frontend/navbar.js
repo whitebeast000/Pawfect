@@ -18,7 +18,9 @@
     logout.addEventListener("click", function () {
       if (!window.confirm("Log out of PawCare?")) return;
       try {
-        sessionStorage.removeItem("pawfectDemoAuthSession");
+        sessionStorage.removeItem("pawfectToken");
+        sessionStorage.removeItem("pawfectUser");
+        localStorage.removeItem("pawfect_user_name");
       } catch (error) {
         window.alert("Unable to end the demo session. Please try again.");
         return;

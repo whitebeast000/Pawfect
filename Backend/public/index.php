@@ -27,13 +27,32 @@ $routes = [
     'POST /auth/verify-reset-otp'     => 'auth/verify-reset-otp.php',
     'POST /auth/reset-password'       => 'auth/reset-password.php',
 
-    // next steps: pets, appointments, health, care, reminders, diary, articles, admin
+    'GET /profile'                    => 'profile/show.php',
+    'PUT /profile'                    => 'profile/update.php',
+    'POST /profile/password'          => 'profile/password.php',
+
+    'GET /vets'                       => 'content/vets.php',
+    'GET /articles'                   => 'content/articles.php',
+    'GET /articles/{id}'              => 'content/articles.php',
+
+    // admin routes come next
 ];
 
-$key = "$method $path";
-
-if (!isset($routes[$key])) {
-    Response::error('Route not found', 404);
+// pets, health, weights, appointments, care, reminders, diary: one engine (src/Resources.php)
+$names = implode('|', Resources::names());
+if (preg_match("#^/($names)(?:/(\d+))?$#", $path, $match)) {
+    Resources::handle($match[1], $method, isset($match[2]) ? (int) $match[2] : null);
 }
 
-require __DIR__ . '/../routes/' . $routes[$key];
+// the other routes; {id} in a path becomes $params['id']
+foreach ($routes as $pattern => $file) {
+    [$routeMethod, $routePath] = explode(' ', $pattern, 2);
+    $regex = '#^' . preg_replace('#\{(\w+)\}#', '(?P<$1>[^/]+)', $routePath) . '$#';
+    if ($routeMethod === $method && preg_match($regex, $path, $match)) {
+        $params = array_filter($match, 'is_string', ARRAY_FILTER_USE_KEY);
+        require __DIR__ . '/../routes/' . $file;
+        exit;
+    }
+}
+
+Response::error('Route not found', 404);

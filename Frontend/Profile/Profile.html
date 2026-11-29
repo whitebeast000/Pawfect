@@ -10,6 +10,9 @@
     <script src="../navbar.js" defer></script>
 
     <title>Dashboard</title>
+    <script src="../api.js"></script>
+    <script src="../auth-guard.js"></script>
+    <script src="Profile.js" defer></script>
 </head>
 <body>
     <div class="main-container">
@@ -72,7 +75,7 @@
                             <img src="../Images/nav_bottom.jfif" alt="">
                         </div>
                         <div class="profile-left-content flex-col">
-                            <h5>Saleha Khan</h5>
+                            <h5 id="profile-name"></h5>
                             <button id="profile-pic-changer" class="btn">Change photo</button>
                         </div>
                     </div>
@@ -85,7 +88,7 @@
                                     </div>
                                     <div class="flex-col">
                                         <label for="email">Email</label>
-                                        <input type="email" name="email" id="full_name" placeholder="saleha@email.com">
+                                        <input type="email" name="email" id="email" placeholder="saleha@email.com">
                                     </div>
                                     <div class="flex-col">
                                         <label for="ph_no">Phone</label>
@@ -97,8 +100,8 @@
                                     </div>
                                 </div>
                                 <div class="profile-form-buttons">
-                                    <button id="save-changes" class="btn">Save changes</button>
-                                    <button id="change-password" class="btn">Change password</button>
+                                    <button type="submit" id="save-changes" class="btn">Save changes</button>
+                                    <button type="button" id="change-password" class="btn">Change password</button>
                                 </div>
                             </form>
                             

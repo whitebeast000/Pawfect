@@ -1,6 +1,5 @@
 (() => {
     const pendingKey = "pawfectPendingRegistration";
-    const accountsKey = "pawfectDemoAccounts";
     const form = document.getElementById("otp-form");
     const message = document.getElementById("otp-message");
     const inputs = Array.from(document.querySelectorAll(".otp-input"));
@@ -8,11 +7,12 @@
     const resendButton = document.getElementById("resend-button");
     const verifyButton = document.getElementById("verify-button");
     const showCodeButton = document.getElementById("show-code-button");
+    const devPanel = document.querySelector(".otp-dev");
     const devCode = document.getElementById("dev-code");
     const devCodeValue = document.getElementById("dev-code-value");
     let pending;
     let timer;
-    let verifying = false;
+    let busy = false;
 
     function showMessage(text, isError = true) {
         message.textContent = text;
@@ -29,19 +29,34 @@
         sessionStorage.setItem(pendingKey, JSON.stringify(pending));
     }
 
-    function randomCode() {
-        const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-        return value.toString().padStart(6, "0");
-    }
-
     function maskEmail(email) {
         const [local, domain] = email.split("@");
         const visible = local.length > 1 ? local[0] : "";
         return `${visible}${"*".repeat(Math.max(3, local.length - visible.length))}@${domain}`;
     }
 
+    // The "development OTP" box only appears while the backend has no email service
+    // connected (it then sends the code back instead). With real emails it stays hidden.
     function updateCodeHelper() {
-        devCodeValue.textContent = pending.code;
+        if (pending.devOtp) {
+            devCodeValue.textContent = pending.devOtp;
+            devPanel.hidden = false;
+        } else {
+            devPanel.hidden = true;
+        }
+    }
+
+    function stopTimer() {
+        if (timer) {
+            clearInterval(timer);
+            timer = undefined;
+        }
+    }
+
+    function startTimer() {
+        stopTimer();
+        timer = window.setInterval(updateCountdown, 250);
+        updateCountdown();
     }
 
     function updateCountdown() {
@@ -49,14 +64,19 @@
         countdown.textContent = String(remaining);
         resendButton.disabled = remaining > 0;
         if (remaining === 0) {
-            showMessage(
-                pending.attempts >= 5
-                    ? "This code has reached its five-attempt limit. Request a new code to continue."
-                    : "This code has expired. Request a new code to continue."
-            );
-            clearInterval(timer);
-            timer = undefined;
+            showMessage("This code has expired. Request a new code to continue.");
+            stopTimer();
         }
+    }
+
+    // the server says this code can't be used any more: allow "resend" straight away
+    function expireNow(text) {
+        pending.expiresAt = Date.now();
+        savePending();
+        stopTimer();
+        countdown.textContent = "0";
+        resendButton.disabled = false;
+        showMessage(text);
     }
 
     function clearInputs() {
@@ -66,45 +86,12 @@
         inputs[0].focus();
     }
 
-    function readAccounts() {
-        const stored = localStorage.getItem(accountsKey);
-        const accounts = stored ? JSON.parse(stored) : [];
-        if (!Array.isArray(accounts)) {
-            throw new Error("Stored demo accounts have an invalid format.");
-        }
-        return accounts;
-    }
-
-    async function completeRegistration() {
-        const accounts = readAccounts();
-        if (accounts.some(account => account.email === pending.email)) {
-            showMessage("A demo account was already created for this email. Please log in.");
-            return false;
-        }
-
-        accounts.push({
-            name: pending.name,
-            email: pending.email,
-            salt: pending.salt,
-            passwordHash: pending.passwordHash
-        });
-        localStorage.setItem(accountsKey, JSON.stringify(accounts));
-        sessionStorage.removeItem(pendingKey);
-        window.location.href = "login.html?registered=1";
-        return true;
-    }
-
     async function verifyCode() {
-        if (verifying || !pending) {
+        if (busy || !pending) {
             return;
         }
         if (Date.now() >= pending.expiresAt) {
             updateCountdown();
-            showMessage("This code has expired. Request a new code to continue.");
-            return;
-        }
-        if (pending.attempts >= 5) {
-            showMessage("This code has reached its five-attempt limit. Request a new code when the timer ends.");
             return;
         }
 
@@ -113,32 +100,54 @@
             showMessage("Enter all six digits of the verification code.");
             return;
         }
-        if (entered !== pending.code) {
-            pending.attempts += 1;
-            try {
-                savePending();
-            } catch (error) {
-                showMessage(`Could not save the verification attempt: ${error.message}`);
-                return;
-            }
+
+        busy = true;
+        verifyButton.disabled = true;
+        try {
+            await PawfectApi.request("/auth/verify-otp", {
+                method: "POST",
+                body: { email: pending.email, code: entered }
+            });
+            sessionStorage.removeItem(pendingKey);
+            window.location.href = "login.html?registered=1";
+            return;
+        } catch (error) {
             clearInputs();
-            showMessage(
-                pending.attempts >= 5
-                    ? "Incorrect code. You have used all five attempts. Request a new code when the timer ends."
-                    : `Incorrect code. ${5 - pending.attempts} attempt${pending.attempts === 4 ? "" : "s"} remaining.`
-            );
+            const reason = error.data && error.data.code;
+            if (reason === "expired" || reason === "too_many" || reason === "no_code") {
+                expireNow(error.message);
+            } else {
+                showMessage(error.message);
+            }
+        }
+        busy = false;
+        verifyButton.disabled = false;
+    }
+
+    async function resendCode() {
+        if (busy || Date.now() < pending.expiresAt) {
             return;
         }
 
-        verifying = true;
-        verifyButton.disabled = true;
+        busy = true;
+        resendButton.disabled = true;
         try {
-            await completeRegistration();
+            const data = await PawfectApi.request("/auth/resend-otp", {
+                method: "POST",
+                body: { email: pending.email }
+            });
+            pending.expiresAt = Date.now() + data.expires_in * 1000;
+            pending.devOtp = data.dev_otp || null;
+            savePending();
+            updateCodeHelper();
+            clearInputs();
+            message.hidden = true;
+            startTimer();
         } catch (error) {
-            showMessage(`Could not complete demo registration: ${error.message}`);
-            verifying = false;
-            verifyButton.disabled = false;
+            showMessage(error.message);
+            resendButton.disabled = false;
         }
+        busy = false;
     }
 
     function handleInput(event) {
@@ -173,7 +182,7 @@
     function initialize() {
         try {
             pending = readPending();
-            if (!pending || !/^\d{6}$/.test(pending.code)) {
+            if (!pending || typeof pending.email !== "string") {
                 verifyButton.disabled = true;
                 resendButton.disabled = true;
                 showMessage("There is no pending registration in this tab. Start again from the registration page.");
@@ -182,7 +191,7 @@
         } catch (error) {
             verifyButton.disabled = true;
             resendButton.disabled = true;
-            showMessage(`Could not load the pending demo registration: ${error.message}`);
+            showMessage(`Could not load the pending registration: ${error.message}`);
             return;
         }
 
@@ -215,24 +224,7 @@
             showCodeButton.textContent = isVisible ? "Show development OTP" : "Hide development OTP";
         });
 
-        resendButton.addEventListener("click", () => {
-            if (Date.now() < pending.expiresAt) {
-                return;
-            }
-            pending.code = randomCode();
-            pending.expiresAt = Date.now() + 60000;
-            pending.attempts = 0;
-            try {
-                savePending();
-                updateCodeHelper();
-                clearInputs();
-                message.hidden = true;
-                timer = window.setInterval(updateCountdown, 250);
-                updateCountdown();
-            } catch (error) {
-                showMessage(`Could not issue a new demo code: ${error.message}`);
-            }
-        });
+        resendButton.addEventListener("click", resendCode);
 
         updateCountdown();
         if (!timer && Date.now() < pending.expiresAt) {

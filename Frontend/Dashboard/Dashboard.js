@@ -65,26 +65,13 @@
     return s.charAt(0).toLowerCase() + s.slice(1);
   }
 
-  /* ---------- Storage (replace with API later) ---------- */
-  var memory = {};   // used only if the browser blocks localStorage
-
-  function write(key, list) {
-    memory[key] = list;
-    try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) {}
-  }
-  function read(key, seedFn) {
-    try {
-      var raw = localStorage.getItem(key);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch (e) {}
-    if (memory[key]) return memory[key];
-    var s = seedFn();
-    write(key, s);
-    return s;
-  }
+  /* ---------- Storage (saved on the backend through PawfectData) ---------- */
+  var NAMES = {
+    pawfect_care_tasks: "care", pawfect_reminders: "reminders",
+    pawfect_appointments: "appointments", pawfect_pets: "pets", pawfect_health: "health"
+  };
+  function write(key, list) { PawfectData.write(NAMES[key], list); }
+  function read(key, seedFn) { return PawfectData.read(NAMES[key]); }
 
   /* Sample data (identical to the other pages, so the first page you open
      creates the same data the others expect) */
@@ -248,7 +235,7 @@
       if (!tasks.length) {
         var empty = el("li", "empty", "No care tasks yet. ");
         var add = el("a", null, "Add one");
-        add.href = "../DailyCare/AddTask.html";
+        add.href = "../DailyCare/Addtask.html";
         empty.appendChild(add);
         careList.appendChild(empty);
         return;
@@ -309,7 +296,7 @@
           title: reminderTitle(r),
           sub: sub.length ? sub.join(" · ") : "Reminder",
           badge: badgeFor(r.date),
-          href: "../Reminders/NewReminder.html?id=" + encodeURIComponent(r.id)
+          href: "../Reminders/Newreminder.html?id=" + encodeURIComponent(r.id)
         });
       });
 
@@ -349,7 +336,7 @@
       if (!items.length) {
         var empty = el("li", "empty", "Nothing coming up. ");
         var add = el("a", null, "Add a reminder");
-        add.href = "../Reminders/NewReminder.html";
+        add.href = "../Reminders/Newreminder.html";
         empty.appendChild(add);
         list.appendChild(empty);
         return;
@@ -388,7 +375,7 @@
       });
 
       var addTile = el("a", "pet pet-add");
-      addTile.href = "AddPet.html";
+      addTile.href = "Addpet.html";
       addTile.appendChild(el("span", "pet-avatar pet-avatar--add", "+"));
       addTile.appendChild(el("span", "pet-name", "Add pet"));
       row.appendChild(addTile);
@@ -593,25 +580,28 @@
         write(PETS_KEY, getPets().map(function (p) {
           return p.id === editing.id ? Object.assign({}, p, v) : p;
         }));
-        window.location.href = returnTo + "?msg=petupdated";
+        PawfectData.go(function () { return returnTo + "?msg=petupdated"; });
       } else {
         var list = getPets();
         list.push({ id: makeId("p"), name: v.name, species: v.species, breed: v.breed });
         write(PETS_KEY, list);
-        window.location.href = returnTo + "?msg=petadded";
+        PawfectData.go(function () { return returnTo + "?msg=petadded"; });
       }
     });
 
     $("deleteBtn").addEventListener("click", function () {
       if (!editing) return;
-      var ok = window.confirm("Delete " + editing.name + "? Their appointments, reminders and tasks will stay on their pages.");
+      var ok = window.confirm("Delete " + editing.name + "? Their appointments, reminders, tasks and records will be deleted too.");
       if (!ok) return;
       write(PETS_KEY, getPets().filter(function (p) { return p.id !== editing.id; }));
-      window.location.href = returnTo + "?msg=petdeleted";
+      PawfectData.go(function () { return returnTo + "?msg=petdeleted"; });
     });
   }
 
   /* ---------- Start (page is detected by what is on it) ---------- */
-  if ($("careList")) initDashboard();
-  else if ($("petForm")) initPetForm();
+  if ($("careList")) {
+    PawfectData.ready(["care", "reminders", "appointments", "health"]).then(initDashboard, function () {});
+  } else if ($("petForm")) {
+    PawfectData.ready([]).then(initPetForm, function () {});
+  }
 })();

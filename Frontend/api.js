@@ -1,0 +1,393 @@
+/* =========================================================
+   api.js - the ONE place that talks to the PHP backend.
+   Put this file in Frontend/ (next to navbar.js and auth-guard.js).
+   It must be loaded BEFORE auth-guard.js and before the login scripts.
+   ========================================================= */
+(() => {
+    // While building: your local PHP server.
+    // After deploying: change this to your Render address,
+    // e.g. "https://pawfect-api.onrender.com" (no slash at the end).
+    const API_URL = "http://127.0.0.1:8000";
+
+    const TOKEN_KEY = "pawfectToken";      // the login token
+    const USER_KEY = "pawfectUser";        // name, email, role ... of the logged-in user
+    const NAME_KEY = "pawfect_user_name";  // the dashboard greeting already reads this one
+
+    class ApiError extends Error {
+        constructor(message, status, data = {}) {
+            super(message);
+            this.status = status;   // 0 = server not reachable
+            this.data = data;       // e.g. data.code === "expired"
+        }
+    }
+
+    function getToken() {
+        return sessionStorage.getItem(TOKEN_KEY);
+    }
+
+    // true if there is a token that has not expired yet
+    function isLoggedIn() {
+        const token = getToken();
+        if (!token) {
+            return false;
+        }
+        try {
+            const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+            return payload.exp * 1000 > Date.now();
+        } catch (error) {
+            return false;
+        }
+    }
+
+    function saveUser(user) {
+        sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+        try {
+            localStorage.setItem(NAME_KEY, user.name);
+        } catch (error) {
+            // greeting just falls back to its default
+        }
+    }
+
+    function saveSession(data) {
+        sessionStorage.setItem(TOKEN_KEY, data.token);
+        saveUser(data.user);
+    }
+
+    function getUser() {
+        try {
+            return JSON.parse(sessionStorage.getItem(USER_KEY));
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function clearSession() {
+        sessionStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(USER_KEY);
+        try {
+            localStorage.removeItem(NAME_KEY);
+        } catch (error) {
+            // nothing to do
+        }
+    }
+
+    // request("/auth/login", { method: "POST", body: {...} })
+    // add  auth: true  for pages that need the user to be logged in
+    async function request(path, { method = "GET", body, auth = false } = {}) {
+        const headers = { "Content-Type": "application/json" };
+        if (auth && getToken()) {
+            headers.Authorization = `Bearer ${getToken()}`;
+        }
+
+        let response;
+        try {
+            response = await fetch(API_URL + path, {
+                method,
+                headers,
+                body: body === undefined ? undefined : JSON.stringify(body)
+            });
+        } catch (error) {
+            // the technical hint goes to the browser Console (F12), the person sees the short message
+            console.error(
+                `Pawfect: could not reach ${API_URL}${path} from ${window.location.origin}. ` +
+                `1) Is the backend running? 2) Is "${window.location.origin}" listed in ALLOWED_ORIGINS in Backend/.env? ` +
+                `3) Is API_URL in api.js correct?`
+            );
+            throw new ApiError("Could not reach the server. Check your internet and try again.", 0);
+        }
+
+        let data = {};
+        try {
+            data = await response.json();
+        } catch (error) {
+            // the server sent no JSON; keep data empty
+        }
+
+        if (!response.ok) {
+            throw new ApiError(data.error || "Something went wrong. Please try again.", response.status, data);
+        }
+        return data;
+    }
+
+    window.PawfectApi = { API_URL, ApiError, request, isLoggedIn, getToken, getUser, saveSession, saveUser, clearSession };
+})();
+
+/* =========================================================
+   PawfectData - the pages keep their own read() / write() style, but the data
+   now lives on the backend.
+
+     PawfectData.ready(["pets", "appointments"]).then(start);   // load first
+     PawfectData.read("appointments")                           // an array, like before
+     PawfectData.write("appointments", list)                    // saves the changes
+     PawfectData.go("Appointments.html?msg=added")              // saves, THEN changes page
+
+   Each page still builds objects in its own shape (pet name, "08:00", doneDate ...).
+   The KINDS table below is the only place that translates them to the database.
+   ========================================================= */
+(() => {
+    const cache = {};      // name -> array of items in the page's own shape
+    const snapshot = {};   // name -> { id: JSON text as last saved on the server }
+    let vets = [];
+    let chain = Promise.resolve();
+    let lastError = null;
+
+    const isServerId = id => /^\d+$/.test(String(id));
+    const text = value => (value === null || value === undefined ? "" : String(value));
+    const clean = object => {   // drop keys the page never set
+        Object.keys(object).forEach(key => object[key] === undefined && delete object[key]);
+        return object;
+    };
+
+    // pet <-> id
+    const petName = id => {
+        const pet = (cache.pets || []).find(p => String(p.id) === String(id));
+        return pet ? pet.name : "";
+    };
+    const petId = item => {
+        if (item.petId && isServerId(item.petId)) {
+            const stillThere = (cache.pets || []).some(p => String(p.id) === String(item.petId));
+            if (stillThere && (!item.pet || petName(item.petId) === item.pet)) return Number(item.petId);
+        }
+        if (!item.pet || item.pet === "all") return null;
+        const pet = (cache.pets || []).find(p => p.name.toLowerCase() === String(item.pet).toLowerCase());
+        return pet && isServerId(pet.id) ? Number(pet.id) : null;
+    };
+    const vetName = id => {
+        const vet = vets.find(v => String(v.id) === String(id));
+        return vet ? vet.full_name : "";
+    };
+    const vetId = name => {
+        const vet = vets.find(v => v.full_name === name);
+        return vet ? vet.id : null;
+    };
+
+    const KINDS = {
+        pets: {
+            path: "/pets",
+            fromServer: r => ({
+                id: String(r.id), name: r.name, species: r.species, breed: text(r.breed),
+                gender: text(r.gender), dob: text(r.date_of_birth), weight: r.weight_kg,
+                colour: text(r.colour), microchip: text(r.microchip_no), description: text(r.description),
+                photo: text(r.photo_url), status: r.health_status || "Healthy"
+            }),
+            toServer: i => clean({
+                name: i.name, species: i.species, breed: i.breed,
+                gender: i.gender, date_of_birth: i.dob, weight_kg: i.weight,
+                colour: i.colour, microchip_no: i.microchip, description: i.description,
+                photo_url: i.photo
+            })
+        },
+        appointments: {
+            path: "/appointments",
+            fromServer: r => ({
+                id: String(r.id), petId: String(r.pet_id), pet: petName(r.pet_id), vet: text(r.vet_name),
+                date: r.appointment_date, time: r.appointment_time, reason: text(r.reason), status: r.status
+            }),
+            toServer: i => ({
+                pet_id: petId(i), vet_id: vetId(i.vet), appointment_date: i.date, appointment_time: i.time,
+                reason: i.reason, status: i.status || "scheduled"
+            })
+        },
+        care: {
+            path: "/care",
+            fromServer: r => ({
+                id: String(r.id), petId: r.pet_id ? String(r.pet_id) : "", pet: r.pet_id ? petName(r.pet_id) : "",
+                name: r.name, category: r.category, time: text(r.task_time), doneDate: text(r.last_done_date)
+            }),
+            toServer: i => ({
+                pet_id: petId(i), name: i.name, category: i.category,
+                task_time: i.time || null, last_done_date: i.doneDate || null
+            })
+        },
+        reminders: {
+            path: "/reminders",
+            fromServer: r => ({
+                id: String(r.id), petId: r.pet_id ? String(r.pet_id) : "", pet: r.pet_id ? petName(r.pet_id) : "",
+                type: r.type || "other", name: r.name, details: text(r.details),
+                date: r.remind_date, time: text(r.remind_time), done: !!r.is_done
+            }),
+            toServer: i => ({
+                pet_id: petId(i), type: i.type || "other", name: i.name, details: i.details || "",
+                remind_date: i.date, remind_time: i.time || null, is_done: !!i.done
+            })
+        },
+        health: {
+            path: "/health",
+            fromServer: r => ({
+                id: String(r.id), petId: String(r.pet_id), pet: petName(r.pet_id), type: r.type,
+                title: r.title, date: r.record_date, nextDue: text(r.next_due), notes: text(r.notes)
+            }),
+            toServer: i => ({
+                pet_id: petId(i), type: ["vaccination", "checkup", "medication"].includes(i.type) ? i.type : "other",
+                title: i.title, record_date: i.date, next_due: i.nextDue || null, notes: i.notes || ""
+            })
+        },
+        weights: {
+            path: "/weights",
+            fromServer: r => ({ id: String(r.id), petId: String(r.pet_id), pet: petName(r.pet_id), date: r.recorded_on, weight: r.weight_kg }),
+            toServer: i => ({ pet_id: petId(i), recorded_on: i.date, weight_kg: Number(i.weight) })
+        },
+        diary: {
+            path: "/diary",
+            fromServer: r => ({
+                id: String(r.id), petId: String(r.pet_id), pet: petName(r.pet_id), title: r.title,
+                text: text(r.content), mood: text(r.mood), date: r.entry_date, photo: text(r.photo_url)
+            }),
+            toServer: i => clean({
+                pet_id: petId(i), title: i.title, content: i.text || "", mood: i.mood || null,
+                entry_date: i.date || null, photo_url: i.photo
+            })
+        }
+    };
+
+    function banner(message) {
+        let box = document.getElementById("pawfect-data-banner");
+        if (!box) {
+            box = document.createElement("div");
+            box.id = "pawfect-data-banner";
+            box.setAttribute("role", "alert");
+            box.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:5000;padding:12px 16px;text-align:center;" +
+                "background:#f4d6d3;color:#8f2f27;font:14px Arial,sans-serif;cursor:pointer;";
+            box.addEventListener("click", () => box.remove());
+            document.body.appendChild(box);
+        }
+        box.textContent = message + "  (click to close)";
+    }
+
+    /* ----- loading ----- */
+    async function ready(names) {
+        const wanted = Array.from(new Set(["pets", ...names]));   // pets always come first
+        try {
+            const needVets = wanted.includes("appointments");
+            const [responses, vetResponse] = await Promise.all([
+                Promise.all(wanted.map(name => PawfectApi.request(KINDS[name].path, { auth: true }))),
+                needVets ? PawfectApi.request("/vets", { auth: true }) : Promise.resolve({ items: vets })
+            ]);
+            vets = vetResponse.items;
+
+            const rows = {};
+            wanted.forEach((name, index) => { rows[name] = responses[index].items; });
+
+            // pets first: the other lists look up pet names from them
+            cache.pets = rows.pets.map(KINDS.pets.fromServer);
+            wanted.filter(name => name !== "pets").forEach(name => {
+                cache[name] = rows[name].map(KINDS[name].fromServer);
+            });
+            wanted.forEach(name => {
+                snapshot[name] = {};
+                cache[name].forEach(item => { snapshot[name][item.id] = JSON.stringify(KINDS[name].toServer(item)); });
+            });
+        } catch (error) {
+            banner("Could not load your data: " + error.message);
+            throw error;
+        }
+    }
+
+    const read = name => cache[name] || [];
+
+    /* ----- saving (the page hands over the whole list; we send only what changed) ----- */
+    async function sync(name, list) {
+        const kind = KINDS[name];
+        const before = snapshot[name] || {};
+        const keep = new Set();
+
+        for (const item of list) {
+            const body = kind.toServer(item);
+            if (!isServerId(item.id)) {
+                const response = await PawfectApi.request(kind.path, { method: "POST", auth: true, body });
+                Object.assign(item, kind.fromServer(response.item));
+            } else if (before[item.id] !== JSON.stringify(body)) {
+                const response = await PawfectApi.request(`${kind.path}/${item.id}`, { method: "PUT", auth: true, body });
+                Object.assign(item, kind.fromServer(response.item));
+            }
+            before[item.id] = JSON.stringify(kind.toServer(item));
+            keep.add(String(item.id));
+        }
+        for (const id of Object.keys(before)) {
+            if (!keep.has(id)) {
+                await PawfectApi.request(`${kind.path}/${id}`, { method: "DELETE", auth: true });
+                delete before[id];
+            }
+        }
+        snapshot[name] = before;
+    }
+
+    function write(name, list) {
+        cache[name] = list;
+        chain = chain.then(() => sync(name, list)).catch(error => {
+            lastError = error;
+            banner("Could not save: " + error.message);
+        });
+    }
+
+    // waits until everything is saved; throws if a save failed
+    function flush() {
+        return chain.then(() => {
+            if (lastError) {
+                const error = lastError;
+                lastError = null;
+                throw error;
+            }
+        });
+    }
+
+    // save, THEN open the next page (target can be a text or a function that returns one)
+    function go(target) {
+        return flush().then(() => {
+            window.location.href = typeof target === "function" ? target() : target;
+        }).catch(() => { /* the banner already shows the problem; stay on the page */ });
+    }
+
+    /* ----- dropdowns ----- */
+    // keeps the options with value "" and "all", fills the pets in between
+    function fillPets(select) {
+        const keep = Array.from(select.options).filter(o => o.value === "" || o.value === "all");
+        const current = select.value;
+        select.innerHTML = "";
+        keep.filter(o => o.value === "").forEach(o => select.appendChild(o));
+        read("pets").forEach(pet => {
+            const option = document.createElement("option");
+            option.value = pet.name;
+            option.textContent = pet.name;
+            select.appendChild(option);
+        });
+        keep.filter(o => o.value === "all").forEach(o => select.appendChild(o));
+        select.value = current && Array.from(select.options).some(o => o.value === current) ? current : (keep[0] ? keep[0].value : "");
+    }
+
+    function fillVets(select) {
+        const placeholder = Array.from(select.options).filter(o => o.value === "");
+        select.innerHTML = "";
+        placeholder.forEach(o => select.appendChild(o));
+        vets.forEach(vet => {
+            const option = document.createElement("option");
+            option.value = vet.full_name;
+            option.textContent = vet.full_name;
+            select.appendChild(option);
+        });
+    }
+
+    // turns a chosen photo into a small JPEG text (max 400 px) that can be saved with the record
+    function imageToDataUrl(file, maxSide = 400) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error("Could not read that image."));
+            reader.onload = () => {
+                const image = new Image();
+                image.onerror = () => reject(new Error("That file is not a picture."));
+                image.onload = () => {
+                    const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.round(image.width * scale);
+                    canvas.height = Math.round(image.height * scale);
+                    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL("image/jpeg", 0.8));
+                };
+                image.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    window.PawfectData = { ready, read, write, flush, go, fillPets, fillVets, banner, imageToDataUrl };
+})();
