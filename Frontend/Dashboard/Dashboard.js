@@ -375,7 +375,7 @@
       });
 
       var addTile = el("a", "pet pet-add");
-      addTile.href = "Addpet.html";
+      addTile.href = "../AddPet/addpet.html?from=dashboard";
       addTile.appendChild(el("span", "pet-avatar pet-avatar--add", "+"));
       addTile.appendChild(el("span", "pet-name", "Add pet"));
       row.appendChild(addTile);

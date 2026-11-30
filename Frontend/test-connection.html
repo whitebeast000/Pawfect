@@ -70,6 +70,22 @@
                 }
             }
 
+            // 2b. do POST requests with a JSON body work? (register, login and OTP all use them)
+            if (health) {
+                try {
+                    await PawfectApi.request("/auth/forgot-password", {
+                        method: "POST",
+                        body: { email: "connection-test@example.invalid" }
+                    });
+                    show("PASS", "POST requests work (the kind register and login use)");
+                } catch (error) {
+                    show("FAIL", "POST requests fail",
+                        error.status === 0
+                            ? "The browser blocked or lost the request. Look at the PowerShell window running PHP for an error, and at F12 > Network."
+                            : error.message);
+                }
+            }
+
             // 3 + 4. is the person logged in, and does the server accept the login?
             if (!PawfectApi.isLoggedIn()) {
                 show("INFO", "You are not logged in",
@@ -81,6 +97,51 @@
                         "Logged in as " + data.user.name + " (" + data.user.email + "), role: " + data.user.role);
                 } catch (error) {
                     show("FAIL", "The server rejected your login", error.message + " - log in again.");
+                }
+            }
+
+            // 5. are the page scripts the NEW (connected) versions?
+            // An old file is the usual reason why a page still shows demo data.
+            const mustContain = {
+                "api.js": "PawfectData",
+                "MyPet/MyPet.js": "PawfectData",
+                "AddPet/addpet.js": "PawfectData",
+                "Appointments/Appointments.js": "PawfectData",
+                "DailyCare/DailyCare.js": "PawfectData",
+                "Reminders/Reminders.js": "PawfectData",
+                "Dashboard/Dashboard.js": "PawfectData",
+                "Diary/Diary.js": "PawfectData",
+                "Diary/Add_Diary/Add_diary.js": "PawfectData",
+                "Articles/Articles.js": "PawfectApi",
+                "Articles/Article_details/ArticleDetails.js": "PawfectApi",
+                "Profile/Profile.js": "PawfectApi"
+            };
+            const oldFiles = [];
+            for (const [file, word] of Object.entries(mustContain)) {
+                try {
+                    const response = await fetch(file, { cache: "no-store" });
+                    const body = response.ok ? await response.text() : "";
+                    if (!body.includes(word)) oldFiles.push(file);
+                } catch (error) {
+                    oldFiles.push(file);
+                }
+            }
+            if (oldFiles.length === 0) {
+                show("PASS", "All page scripts are the connected versions");
+            } else {
+                show("FAIL", "Some files are still the OLD version (or missing)",
+                    "Copy these from Pawfect-connected.zip: " + oldFiles.join(", ") + ". Then press Ctrl+Shift+R in the browser.");
+            }
+
+            // 6. which pets does the database return for the account that is logged in?
+            if (PawfectApi.isLoggedIn()) {
+                try {
+                    const pets = (await PawfectApi.request("/pets", { auth: true })).items;
+                    const who = PawfectApi.getUser() ? PawfectApi.getUser().email : "this account";
+                    show("INFO", "Pets saved for " + who + ": " + pets.length,
+                        pets.length ? pets.map(p => p.name).join(", ") : "None yet. A pet you saved while logged in as a different account will not show here.");
+                } catch (error) {
+                    show("FAIL", "Could not read your pets", error.message);
                 }
             }
 

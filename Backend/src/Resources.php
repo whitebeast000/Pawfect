@@ -35,7 +35,7 @@ final class Resources
                     'health_status' => ['type' => 'text', 'max' => 30],
                 ],
             ],
-            'health' => [
+            'health-records' => [
                 'table' => 'health_records', 'scope' => 'pet', 'order' => 'x.record_date desc, x.id desc',
                 'fields' => [
                     'pet_id'      => $pet,

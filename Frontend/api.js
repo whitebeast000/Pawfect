@@ -212,7 +212,7 @@
             })
         },
         health: {
-            path: "/health",
+            path: "/health-records",
             fromServer: r => ({
                 id: String(r.id), petId: String(r.pet_id), pet: petName(r.pet_id), type: r.type,
                 title: r.title, date: r.record_date, nextDue: text(r.next_due), notes: text(r.notes)
