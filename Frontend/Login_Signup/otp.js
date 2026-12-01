@@ -43,6 +43,11 @@
             devPanel.hidden = false;
         } else {
             devPanel.hidden = true;
+            // a real email was sent: replace the "frontend-only demo" sentence
+            const note = document.querySelector(".otp-demo-note");
+            if (note) {
+                note.textContent = "We emailed you a 6-digit code. It can take a minute to arrive, so check your spam folder too.";
+            }
         }
     }
 

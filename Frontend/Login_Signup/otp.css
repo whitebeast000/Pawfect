@@ -43,6 +43,17 @@
     border-color: #d9534f;
 }
 
+.otp-resend-btn{
+    background-color: #EADBD2;
+    color:#8E5F56;
+    
+}
+
+.otp-resend-btn:hover{
+     background-color: #b3a196;
+    color:#e4d7d4;
+}
+
 /* Tablets and smaller screens */
 @media (max-width: 480px) {
     .otp-container .otp-boxes {

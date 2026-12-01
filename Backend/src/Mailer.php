@@ -35,12 +35,22 @@ final class Mailer
             ]),
         ]);
 
-        curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        // Windows PHP often has no list of trusted certificates. If the log says
+        // "SSL certificate problem", download cacert.pem and put its path in CURL_CA_BUNDLE.
+        if (env('CURL_CA_BUNDLE') !== null) {
+            curl_setopt($ch, CURLOPT_CAINFO, env('CURL_CA_BUNDLE'));
+        }
+
+        $response  = curl_exec($ch);
+        $status    = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
         curl_close($ch);
 
         if ($status < 200 || $status >= 300) {
-            error_log("Brevo email failed with HTTP $status");
+            // this line appears in the PHP window (or Render > Logs) and tells you the real reason
+            error_log('Brevo email FAILED: HTTP ' . $status
+                . ($curlError !== '' ? ' | curl: ' . $curlError : '')
+                . (is_string($response) && $response !== '' ? ' | Brevo says: ' . substr($response, 0, 300) : ''));
             return false;
         }
         return true;
