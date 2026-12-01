@@ -24,7 +24,7 @@
 }
 input,label, span,a ,button{
     font-family: monospace;
-    color: #ae8a83;
+    color: #775d58;
 }
 .left
 {   
@@ -96,7 +96,8 @@ input{
     border-radius: 8px;
 }
 input:focus{
-    border: none;
+    border: 2px solid #EADBD2 ;
+
     outline: none;
     font-family: 'Franklin Gothic Medium', 'Arial Narrow', Arial, sans-serif;
 }

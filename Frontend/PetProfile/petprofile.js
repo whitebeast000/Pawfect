@@ -1,123 +1,25 @@
-const STORAGE_KEY = "pawfectProfilePets";
+// petprofile.js - the pet profile page, loaded from the backend
+PawfectProfiles.load().then(function (data) {
 
-const defaultPets = {
-    Max: {
-        name: "Max", breed: "Golden Retriever", age: 3,
-        ageUnit: "years", gender: "Male", color: "Golden",
-        status: "Healthy", health: "Good", weight: 24,
-        vaccinations: 4, vetVisits: 3,
-        activity: [
-            { icon: "✚", title: "Rabies vaccine", date: "12 Oct 2025" },
-            { icon: "◷", title: "Regular checkup", date: "3 Sep 2026" }
-        ],
-        weights: [
-            { date: "2026-06-01", weight: 22.5 },
-            { date: "2026-07-01", weight: 23.0 },
-            { date: "2026-08-01", weight: 23.4 },
-            { date: "2026-09-01", weight: 23.8 },
-            { date: "2026-10-01", weight: 24.0 }
-        ],
-        vaccineRecords: [
-            { vaccine: "Rabies", given: "2025-10-12", due: "2026-10-12" },
-            { vaccine: "Distemper", given: "2024-11-15", due: "2025-11-15" },
-            { vaccine: "Parvovirus", given: "2025-12-20", due: "2026-12-20" },
-            { vaccine: "Bordetella", given: "2026-03-02", due: "2027-03-02" }
-        ]
-    },
-    Luna: {
-        name: "Luna", breed: "Persian Cat", age: 1,
-        ageUnit: "years", gender: "", color: "",
-        status: "Healthy", health: "Good", weight: 4,
-        vaccinations: 2, vetVisits: 2, activity: [],
-        weights: [
-            { date: "2026-06-01", weight: 3.5 },
-            { date: "2026-07-01", weight: 3.6 },
-            { date: "2026-08-01", weight: 3.8 },
-            { date: "2026-09-01", weight: 3.9 },
-            { date: "2026-10-01", weight: 4.0 }
-        ],
-        vaccineRecords: [
-            { vaccine: "Rabies", given: "2025-08-10", due: "2026-08-10" },
-            { vaccine: "FVRCP", given: "2026-01-15", due: "2027-01-15" }
-        ]
-    },
-    Coco: {
-        name: "Coco", breed: "Beagle", age: 3,
-        ageUnit: "years", gender: "", color: "",
-        status: "Healthy", health: "Good", weight: 11.5,
-        vaccinations: 2, vetVisits: 2, activity: [],
-        weights: [
-            { date: "2026-06-01", weight: 10.5 },
-            { date: "2026-07-01", weight: 10.8 },
-            { date: "2026-08-01", weight: 11.0 },
-            { date: "2026-09-01", weight: 11.3 },
-            { date: "2026-10-01", weight: 11.5 }
-        ],
-        vaccineRecords: [
-            { vaccine: "Rabies", given: "2026-02-10", due: "2027-02-10" },
-            { vaccine: "Distemper", given: "2026-04-05", due: "2027-04-05" }
-        ]
-    },
-    Bella: {
-        name: "Bella", breed: "Golden Retriever", age: 2,
-        ageUnit: "years", gender: "", color: "Golden",
-        status: "Healthy", health: "Good", weight: 24,
-        vaccinations: 4, vetVisits: 3, activity: [],
-        weights: [
-            { date: "2026-06-01", weight: 22 },
-            { date: "2026-07-01", weight: 22.5 },
-            { date: "2026-08-01", weight: 23 },
-            { date: "2026-09-01", weight: 23.5 },
-            { date: "2026-10-01", weight: 24 }
-        ],
-        vaccineRecords: []
-    }
-};
-
-function cloneData(value) {
-    return JSON.parse(JSON.stringify(value));
-}
-
-function loadPets() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-        if (saved && typeof saved === "object") {
-            const merged = { ...cloneData(defaultPets), ...saved };
-
-            Object.values(merged).forEach(pet => {
-                pet.weights ??= [];
-                pet.vaccineRecords ??= [];
-                pet.activity ??= [];
-                pet.vaccinations ??= pet.vaccineRecords.length;
-            });
-
-            return merged;
-        }
-    } catch (error) {
-        console.error("Could not load pet data:", error);
-    }
-
-    return cloneData(defaultPets);
-}
-
-let pets = loadPets();
-
-function savePets() {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(pets));
-        return true;
-    } catch (error) {
-        console.error("Could not save pet data:", error);
-        return false;
-    }
-}
+let pets = data.pets;
 
 const params = new URLSearchParams(location.search);
-const requestedName = params.get("pet") || "Max";
+const petNames = Object.keys(pets);
 
-let selectedKey = Object.keys(pets).find(
-    key => key.toLowerCase() === requestedName.toLowerCase()
-) || "Max";
+if (petNames.length === 0) {
+    document.querySelector(".petprofile-page").innerHTML =
+        '<div style="padding: 40px 0; color: #8f6b64;"><h2>No pets yet</h2>' +
+        '<p><a href="../AddPet/addpet.html">Add your first pet</a> and its profile will appear here.</p></div>';
+    return;
+}
+
+const requestedId = params.get("id");
+const requestedName = params.get("pet") || "";
+
+let selectedKey =
+    petNames.find(key => requestedId && String(pets[key].id) === requestedId) ||
+    petNames.find(key => key.toLowerCase() === requestedName.toLowerCase()) ||
+    petNames[0];
 
 let currentPet = pets[selectedKey];
 
@@ -277,8 +179,6 @@ function renderWeightChart() {
     $("stat-weight").textContent = `${latest.weight} kg`;
     note.textContent =
         `${records.length} recorded measurements · Latest: ${latest.weight} kg`;
-
-    savePets();
 }
 
 function renderProfile() {
@@ -295,6 +195,9 @@ function renderProfile() {
     ].filter(Boolean).join(" · ");
 
     $("profile-avatar").alt = currentPet.name;
+    if (currentPet.photo) {
+        $("profile-avatar").src = currentPet.photo;
+    }
     document.title = `${currentPet.name}'s Profile - Pawfect`;
     $("profile-status").textContent = currentPet.status || "Healthy";
     $("stat-health").textContent = currentPet.health || "Good";
@@ -365,46 +268,65 @@ form.addEventListener("submit", event => {
         return;
     }
 
-    currentPet.name = newName;
-    currentPet.breed = newBreed;
-    currentPet.age = newAge;
-    currentPet.ageUnit = ageUnitInput.value;
-    currentPet.gender = genderInput.value;
-    currentPet.color = colorInput.value.trim();
+    const body = {
+        name: newName,
+        breed: newBreed,
+        gender: genderInput.value,
+        colour: colorInput.value.trim()
+    };
 
-    if (newName !== selectedKey) {
-        delete pets[selectedKey];
-        pets[newName] = currentPet;
-        selectedKey = newName;
+    // the birth date only changes when the age was changed
+    if (newAge !== currentPet.age || ageUnitInput.value !== currentPet.ageUnit) {
+        body.date_of_birth = PawfectProfiles.ageToDob(newAge, ageUnitInput.value);
+    }
+
+    const saveButton = form.querySelector('button[type="submit"]');
+    saveButton.disabled = true;
+
+    PawfectProfiles.updatePet(currentPet.id, body).then(row => {
+        const parts = PawfectProfiles.ageParts(row.date_of_birth);
+
+        currentPet.name = row.name;
+        currentPet.breed = row.breed || row.species;
+        currentPet.gender = row.gender || "";
+        currentPet.color = row.colour || "";
+        currentPet.dob = row.date_of_birth;
+        if (parts.age !== undefined) {
+            currentPet.age = parts.age;
+            currentPet.ageUnit = parts.ageUnit;
+        }
+
+        if (row.name !== selectedKey) {
+            delete pets[selectedKey];
+            pets[row.name] = currentPet;
+            selectedKey = row.name;
+        }
 
         const url = new URL(location.href);
-        url.searchParams.set("pet", newName);
+        url.searchParams.set("pet", selectedKey);
         history.replaceState({}, "", url);
-    }
 
-    if (!savePets()) {
-        message.textContent = "Could not save changes in this browser.";
-        return;
-    }
-
-    renderProfile();
-    closeEditModal();
+        updateTabLinks();
+        renderProfile();
+        closeEditModal();
+    }).catch(error => {
+        message.textContent = error.message;
+    }).finally(() => {
+        saveButton.disabled = false;
+    });
 });
 
-window.addEventListener("storage", event => {
-    if (event.key === STORAGE_KEY) {
-        pets = loadPets();
+// the Weight and Vaccination tabs open for THIS pet
+function updateTabLinks() {
+    const query = `?pet=${encodeURIComponent(selectedKey)}&id=${currentPet.id}`;
+    const weightLink = $("weightTrackingLink");
+    const vaccinationLink = $("vaccinationLink");
 
-        const matchingKey = Object.keys(pets).find(
-            key => key.toLowerCase() === currentPet.name.toLowerCase()
-        );
+    if (weightLink) weightLink.href = `../Health/WeightTracking/Weight.html${query}`;
+    if (vaccinationLink) vaccinationLink.href = `../Health/Vaccination/Vaccination.html${query}`;
+}
 
-        if (matchingKey) {
-            selectedKey = matchingKey;
-            currentPet = pets[selectedKey];
-            renderProfile();
-        }
-    }
-});
-
+updateTabLinks();
 renderProfile();
+
+}, function () {});

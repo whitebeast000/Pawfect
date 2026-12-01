@@ -7,7 +7,13 @@
     // While building: your local PHP server.
     // After deploying: change this to your Render address,
     // e.g. "https://pawfect-api.onrender.com" (no slash at the end).
-    const API_URL = "http://127.0.0.1:8000";
+    // The backend address.
+    //  - on your own computer (Live Server) it is the local PHP server;
+    //  - on the live website it is your Render address. After you create the
+    //    Render service, paste its address on the PRODUCTION line (no slash at the end).
+    const LOCAL_API_URL = "http://127.0.0.1:8000";
+    const PRODUCTION_API_URL = "https://pawfect-api.onrender.com";
+    const API_URL = ["localhost", "127.0.0.1"].includes(window.location.hostname) ? LOCAL_API_URL : PRODUCTION_API_URL;
 
     const TOKEN_KEY = "pawfectToken";      // the login token
     const USER_KEY = "pawfectUser";        // name, email, role ... of the logged-in user
@@ -390,4 +396,84 @@
     }
 
     window.PawfectData = { ready, read, write, flush, go, fillPets, fillVets, banner, imageToDataUrl };
+})();
+
+
+/* =========================================================
+   PawfectProfiles - builds the "pet profile" view used by the Pet Profile,
+   Weight tracking and Vaccination pages from the backend data:
+   an object keyed by pet name, with age, weights, vaccine records, activity ...
+   ========================================================= */
+(() => {
+    const formatShort = iso => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+    // "2024-05-12" -> { age: 2, ageUnit: "years" }
+    function ageParts(dob) {
+        if (!dob) return {};
+        const months = Math.max(0, Math.floor((Date.now() - new Date(dob + "T00:00:00")) / (1000 * 60 * 60 * 24 * 30.44)));
+        return months < 12 ? { age: months, ageUnit: "months" } : { age: Math.floor(months / 12), ageUnit: "years" };
+    }
+
+    // the other way round, for the edit form (age + unit -> an approximate birth date)
+    function ageToDob(age, unit) {
+        const date = new Date();
+        if (unit === "months") date.setMonth(date.getMonth() - age);
+        else date.setFullYear(date.getFullYear() - age);
+        return date.toISOString().slice(0, 10);
+    }
+
+    function build(pet) {
+        const mine = name => PawfectData.read(name).filter(item => String(item.petId) === String(pet.id));
+        const weights = mine("weights").map(w => ({ id: w.id, date: w.date, weight: w.weight }));
+        const vaccineRecords = mine("health").filter(h => h.type === "vaccination")
+            .map(h => ({ id: h.id, vaccine: h.title, given: h.date, due: h.nextDue || h.date }));
+        const visits = mine("appointments").filter(a => a.status === "completed");
+
+        const activity = [
+            ...mine("health").filter(h => h.type !== "vaccination").map(h => ({ icon: h.type === "medication" ? "✚" : "◷", title: h.title, date: formatShort(h.date), sortDate: h.date })),
+            ...visits.map(a => ({ icon: "◷", title: a.reason || "Vet visit", date: formatShort(a.date), sortDate: a.date })),
+            ...mine("diary").map(d => ({ icon: "✎", title: d.title, date: formatShort(d.date), sortDate: d.date }))
+        ];
+
+        const parts = ageParts(pet.dob);
+        return {
+            id: pet.id, name: pet.name, breed: pet.breed || pet.species, species: pet.species,
+            age: parts.age, ageUnit: parts.ageUnit || "years", dob: pet.dob,
+            gender: pet.gender || "", color: pet.colour || "", photo: pet.photo || "",
+            status: pet.status || "Healthy", health: pet.status === "Needs attention" ? "Needs attention" : "Good",
+            weight: pet.weight === null || pet.weight === undefined ? undefined : pet.weight,
+            vaccinations: vaccineRecords.length, vetVisits: visits.length,
+            activity, weights, vaccineRecords
+        };
+    }
+
+    async function load() {
+        await PawfectData.ready(["weights", "health", "appointments", "diary"]);
+        const pets = {};
+        PawfectData.read("pets").forEach(pet => { pets[pet.name] = build(pet); });
+        return { pets };
+    }
+
+    // a new weight, or a changed weight for a date that already has one
+    async function saveWeight(petId, date, weight, existing) {
+        const body = { pet_id: Number(petId), recorded_on: date, weight_kg: Number(weight) };
+        const path = existing && existing.id ? "/weights/" + existing.id : "/weights";
+        const response = await PawfectApi.request(path, { method: existing && existing.id ? "PUT" : "POST", auth: true, body });
+        return { id: response.item.id, date: response.item.recorded_on, weight: response.item.weight_kg };
+    }
+
+    async function addVaccine(petId, vaccine, given, due) {
+        const response = await PawfectApi.request("/health-records", {
+            method: "POST", auth: true,
+            body: { pet_id: Number(petId), type: "vaccination", title: vaccine, record_date: given, next_due: due || null }
+        });
+        const row = response.item;
+        return { id: row.id, vaccine: row.title, given: row.record_date, due: row.next_due || row.record_date };
+    }
+
+    async function updatePet(petId, fields) {
+        return (await PawfectApi.request("/pets/" + petId, { method: "PUT", auth: true, body: fields })).item;
+    }
+
+    window.PawfectProfiles = { load, saveWeight, addVaccine, updatePet, ageParts, ageToDob };
 })();

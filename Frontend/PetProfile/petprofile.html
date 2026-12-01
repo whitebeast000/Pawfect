@@ -141,14 +141,14 @@
                     <a
                         class="petprofile-tab"
                         id="weightTrackingLink"
-                        href="../WeightTracking/Weight.html">
+                        href="../Health/WeightTracking/Weight.html">
                         Weight Tracking
                     </a>
 
                     <a
                         class="petprofile-tab"
                         id="vaccinationLink"
-                        href="../Vaccination/Vaccination.html">
+                        href="../Health/Vaccination/Vaccination.html">
                         Vaccination
                     </a>
 
@@ -360,16 +360,16 @@
 
 <script>
     const petParams = new URLSearchParams(window.location.search);
-    const selectedPetName = petParams.get("pet") || "Max";
+    const selectedPetName = petParams.get("pet") || "";
 
     const weightLink = document.getElementById("weightTrackingLink");
     const vaccinationLink = document.getElementById("vaccinationLink");
 
     weightLink.href =
-        `../WeightTracking/Weight.html?pet=${encodeURIComponent(selectedPetName)}`;
+        `../Health/WeightTracking/Weight.html?pet=${encodeURIComponent(selectedPetName)}`;
 
     vaccinationLink.href =
-        `../Vaccination/Vaccination.html?pet=${encodeURIComponent(selectedPetName)}`;
+        `../Health/Vaccination/Vaccination.html?pet=${encodeURIComponent(selectedPetName)}`;
 </script>
 
 </body>

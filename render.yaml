@@ -1,0 +1,43 @@
+# Render "Blueprint" for the Pawfect backend.
+# In Render: New + > Blueprint > pick this repository. Render reads this file and asks you
+# for the values marked "sync: false" (your secrets). Nothing secret is written here.
+services:
+  - type: web
+    name: pawfect-api
+    runtime: docker
+    dockerfilePath: ./Backend/Dockerfile
+    dockerContext: ./Backend
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_NAME
+        value: postgres
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_SSLMODE
+        value: require
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_TTL_HOURS
+        value: "24"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: OTP_TTL_SECONDS
+        value: "60"
+      - key: OTP_RESEND_WAIT_SECONDS
+        value: "30"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM_EMAIL
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: Pawfect

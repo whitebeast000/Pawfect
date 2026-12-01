@@ -1,61 +1,29 @@
-const STORAGE_KEY = "pawfectProfilePets";
+// Vaccination.js - vaccination records, loaded from and saved to the backend
+PawfectProfiles.load().then(function (data) {
 
-const defaultVaccineRecords = {
-    Max: [
-        { vaccine: "Rabies", given: "2025-10-12", due: "2026-10-12" },
-        { vaccine: "Distemper", given: "2024-11-15", due: "2025-11-15" },
-        { vaccine: "Parvovirus", given: "2025-12-20", due: "2026-12-20" },
-        { vaccine: "Bordetella", given: "2026-03-02", due: "2027-03-02" }
-    ],
-    Luna: [
-        { vaccine: "Rabies", given: "2025-08-10", due: "2026-08-10" },
-        { vaccine: "FVRCP", given: "2026-01-15", due: "2027-01-15" }
-    ],
-    Coco: [
-        { vaccine: "Rabies", given: "2026-02-10", due: "2027-02-10" },
-        { vaccine: "Distemper", given: "2026-04-05", due: "2027-04-05" }
-    ],
-    Bella: []
-};
+let pets = data.pets;
+const petNames = Object.keys(pets);
 
-function loadPets() {
-    let pets = {};
-
-    try {
-        pets = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    } catch (error) {
-        console.error("Could not read pet data:", error);
-    }
-
-    Object.entries(defaultVaccineRecords).forEach(([name, records]) => {
-        if (!pets[name]) {
-            pets[name] = {
-                name,
-                breed: "",
-                age: 0,
-                ageUnit: "years",
-                status: "Healthy",
-                health: "Good",
-                weight: 0,
-                vaccinations: records.length,
-                vetVisits: 0,
-                activity: [],
-                weights: [],
-                vaccineRecords: records
-            };
-        } else if (!Array.isArray(pets[name].vaccineRecords)) {
-            pets[name].vaccineRecords = records;
-        }
-
-        pets[name].weights ??= [];
-        pets[name].activity ??= [];
-    });
-
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pets));
-    return pets;
-}
-
-let pets = loadPets();
+// the pet tabs and the pet dropdown are built from MY pets (they were fixed names in the page)
+const tabContainer = document.querySelector(".pet-tabs");
+const tabTemplate = tabContainer.querySelector(".pet-tab").cloneNode(true);
+tabContainer.replaceChildren();
+petNames.forEach(name => {
+    const tab = tabTemplate.cloneNode(true);
+    tab.dataset.pet = name;
+    tab.textContent = name;
+    tab.classList.remove("active");
+    tab.setAttribute("aria-selected", "false");
+    tabContainer.appendChild(tab);
+});
+const petDropdown = document.getElementById("petName");
+petDropdown.replaceChildren();
+petNames.forEach(name => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    petDropdown.appendChild(option);
+});
 
 const tableBody = document.getElementById("vaccineTableBody");
 const petTabs = document.querySelectorAll(".pet-tab");
@@ -70,16 +38,25 @@ const vaccineNameInput = document.getElementById("vaccineName");
 const givenDateInput = document.getElementById("givenDate");
 const dueDateInput = document.getElementById("dueDate");
 
-const params = new URLSearchParams(location.search);
-const requestedPet = params.get("pet") || "Max";
-
-let selectedPet = Object.keys(pets).find(
-    name => name.toLowerCase() === requestedPet.toLowerCase()
-) || "Max";
-
-function savePets() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pets));
+if (petNames.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.innerHTML = 'You have no pets yet. <a href="../../AddPet/addpet.html">Add a pet</a> first.';
+    row.appendChild(cell);
+    tableBody.appendChild(row);
+    openFormButton.disabled = true;
+    return;
 }
+
+const params = new URLSearchParams(location.search);
+const requestedId = params.get("id");
+const requestedPet = params.get("pet") || "";
+
+let selectedPet =
+    petNames.find(name => requestedId && String(pets[name].id) === requestedId) ||
+    petNames.find(name => name.toLowerCase() === requestedPet.toLowerCase()) ||
+    petNames[0];
 
 function formatDate(value) {
     if (!value) return "—";
@@ -216,29 +193,23 @@ vaccineForm.addEventListener("submit", event => {
         return;
     }
 
-    pets[pet].vaccineRecords ??= [];
-    pets[pet].vaccineRecords.push({ vaccine, given, due });
-    pets[pet].vaccinations = pets[pet].vaccineRecords.length;
+    const saveButton = vaccineForm.querySelector('button[type="submit"]');
+    if (saveButton) saveButton.disabled = true;
 
-    pets[pet].activity ??= [];
-    pets[pet].activity.push({
-        icon: "✚",
-        title: `${vaccine} vaccination`,
-        date: formatDate(given),
-        sortDate: given
+    PawfectProfiles.addVaccine(pets[pet].id, vaccine, given, due).then(record => {
+        pets[pet].vaccineRecords.push(record);
+        pets[pet].vaccinations = pets[pet].vaccineRecords.length;
+
+        selectPet(pet);
+        closeVaccineModal();
+    }).catch(error => {
+        alert(error.message);
+    }).finally(() => {
+        if (saveButton) saveButton.disabled = false;
     });
-
-    savePets();
-    selectPet(pet);
-    closeVaccineModal();
-});
-
-window.addEventListener("storage", event => {
-    if (event.key === STORAGE_KEY) {
-        pets = loadPets();
-        renderVaccinations();
-    }
 });
 
 selectPet(selectedPet);
 renderVaccinations();
+
+}, function () {});

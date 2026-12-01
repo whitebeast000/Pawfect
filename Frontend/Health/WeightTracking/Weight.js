@@ -1,74 +1,7 @@
-const STORAGE_KEY = "pawfectProfilePets";
+// Weight.js - weight tracking, loaded from and saved to the backend
+PawfectProfiles.load().then(function (data) {
 
-const defaultWeights = {
-    Max: [
-        { date: "2026-06-01", weight: 22.5 },
-        { date: "2026-07-01", weight: 23.0 },
-        { date: "2026-08-01", weight: 23.4 },
-        { date: "2026-09-01", weight: 23.8 },
-        { date: "2026-10-01", weight: 24.0 }
-    ],
-    Luna: [
-        { date: "2026-06-01", weight: 3.5 },
-        { date: "2026-07-01", weight: 3.6 },
-        { date: "2026-08-01", weight: 3.8 },
-        { date: "2026-09-01", weight: 3.9 },
-        { date: "2026-10-01", weight: 4.0 }
-    ],
-    Coco: [
-        { date: "2026-06-01", weight: 10.5 },
-        { date: "2026-07-01", weight: 10.8 },
-        { date: "2026-08-01", weight: 11.0 },
-        { date: "2026-09-01", weight: 11.3 },
-        { date: "2026-10-01", weight: 11.5 }
-    ],
-    Bella: [
-        { date: "2026-06-01", weight: 22 },
-        { date: "2026-07-01", weight: 22.5 },
-        { date: "2026-08-01", weight: 23 },
-        { date: "2026-09-01", weight: 23.5 },
-        { date: "2026-10-01", weight: 24 }
-    ]
-};
-
-function loadPets() {
-    let pets = {};
-
-    try {
-        pets = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    } catch (error) {
-        console.error("Could not read pet data:", error);
-    }
-
-    Object.entries(defaultWeights).forEach(([name, weights]) => {
-        if (!pets[name]) {
-            pets[name] = {
-                name,
-                breed: "",
-                age: 0,
-                ageUnit: "years",
-                status: "Healthy",
-                health: "Good",
-                weight: weights.at(-1)?.weight ?? 0,
-                vaccinations: 0,
-                vetVisits: 0,
-                activity: [],
-                weights: weights,
-                vaccineRecords: []
-            };
-        } else if (!Array.isArray(pets[name].weights)) {
-            pets[name].weights = weights;
-        }
-
-        pets[name].vaccineRecords ??= [];
-        pets[name].activity ??= [];
-    });
-
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pets));
-    return pets;
-}
-
-let pets = loadPets();
+let pets = data.pets;
 
 const petNames = Object.keys(pets);
 const petSearch = document.getElementById("weightPetSearch");
@@ -83,15 +16,26 @@ const dateInput = document.getElementById("recordDate");
 const weightInput = document.getElementById("recordWeight");
 const messageElement = document.getElementById("weightMessage");
 
-const params = new URLSearchParams(location.search);
-const requestedPet = params.get("pet") || "Max";
+if (petNames.length === 0) {
+    messageElement.innerHTML = 'You have no pets yet. <a href="../../AddPet/addpet.html">Add a pet</a> first.';
+    weightForm.querySelectorAll("input, button").forEach(element => { element.disabled = true; });
+    petSearch.disabled = true;
+    latestWeightElement.textContent = "—";
+    weightChangeElement.textContent = "No records yet";
+    return;
+}
 
-let selectedPet = petNames.find(
-    name => name.toLowerCase() === requestedPet.toLowerCase()
-) || "Max";
+const params = new URLSearchParams(location.search);
+const requestedId = params.get("id");
+const requestedPet = params.get("pet") || "";
+
+let selectedPet =
+    petNames.find(name => requestedId && String(pets[name].id) === requestedId) ||
+    petNames.find(name => name.toLowerCase() === requestedPet.toLowerCase()) ||
+    petNames[0];
 
 function savePets() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(pets));
+    // nothing to do: every weight is saved on the backend when it is added
 }
 
 function getTodayString() {
@@ -352,31 +296,34 @@ weightForm.addEventListener("submit", event => {
     const records = pets[selectedPet].weights;
     const existing = records.find(record => record.date === date);
 
-    if (existing) {
-        if (!confirm("A record already exists for this date. Replace it?")) return;
-        existing.weight = weight;
-    } else {
-        records.push({ date, weight });
-    }
+    if (existing && !confirm("A record already exists for this date. Replace it?")) return;
 
-    pets[selectedPet].weight = weight;
-    savePets();
-    renderWeightPage();
+    const saveButton = weightForm.querySelector('button[type="submit"]');
+    if (saveButton) saveButton.disabled = true;
 
-    messageElement.textContent = "Weight record saved successfully.";
-    weightForm.reset();
-    dateInput.value = getTodayString();
-    dateInput.max = getTodayString();
+    PawfectProfiles.saveWeight(pets[selectedPet].id, date, weight, existing).then(saved => {
+        if (existing) {
+            existing.weight = saved.weight;
+        } else {
+            records.push(saved);
+        }
+
+        renderWeightPage();
+
+        messageElement.textContent = "Weight record saved successfully.";
+        weightForm.reset();
+        dateInput.value = getTodayString();
+        dateInput.max = getTodayString();
+    }).catch(error => {
+        messageElement.textContent = error.message;
+    }).finally(() => {
+        if (saveButton) saveButton.disabled = false;
+    });
 });
 
 window.addEventListener("resize", renderWeightPage);
 
-window.addEventListener("storage", event => {
-    if (event.key === STORAGE_KEY) {
-        pets = loadPets();
-        renderWeightPage();
-    }
-});
-
 petSearch.value = selectedPet;
 renderWeightPage();
+
+}, function () {});
