@@ -162,11 +162,37 @@ final class Resources
         return $stmt;
     }
 
-    private static function listAll(array $def, string $uid): never
+    private static function items(array $def, string $uid): array
     {
         $sql  = self::selectSql($def) . ' where ' . self::scopeSql($def) . ' order by ' . $def['order'];
         $rows = self::run($sql, ['uid' => $uid])->fetchAll();
-        Response::json(['items' => array_map(fn($r) => self::shape($def, $r), $rows)]);
+        return array_map(fn($r) => self::shape($def, $r), $rows);
+    }
+
+    private static function listAll(array $def, string $uid): never
+    {
+        Response::json(['items' => self::items($def, $uid)]);
+    }
+
+    // GET /bundle?names=pets,care,reminders
+    // Everything one page needs in ONE request (one login check, one database connection).
+    public static function bundle(array $names, array $user): never
+    {
+        $defs = self::defs();
+        $out  = ['user' => Auth::publicUser($user)];
+
+        foreach ($names as $name) {
+            if (!isset($defs[$name])) {
+                Response::error("Unknown data: $name", 400);
+            }
+            $out[$name] = self::items($defs[$name], $user['id']);
+        }
+
+        // the vets are needed to show appointments
+        if (in_array('appointments', $names, true)) {
+            $out['vets'] = Database::pdo()->query('select id, full_name from vets where is_active order by id')->fetchAll();
+        }
+        Response::json($out);
     }
 
     private static function fetchOne(array $def, string $uid, int $id): ?array

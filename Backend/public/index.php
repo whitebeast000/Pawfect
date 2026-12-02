@@ -32,6 +32,7 @@ $routes = [
     'POST /profile/password'          => 'profile/password.php',
 
     'GET /vets'                       => 'content/vets.php',
+    'GET /bundle'                     => 'content/bundle.php',
     'GET /articles'                   => 'content/articles.php',
     'GET /articles/{id}'              => 'content/articles.php',
 

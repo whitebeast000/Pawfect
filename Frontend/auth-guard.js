@@ -21,14 +21,5 @@
     window.addEventListener("pageshow", requireSession);
     window.addEventListener("popstate", requireSession);
 
-    // ask the server too: the account may have been blocked or the token cancelled
-    PawfectApi.request("/auth/me", { auth: true })
-        .then(data => PawfectApi.saveUser(data.user))
-        .catch(error => {
-            if (error.status === 401) {
-                PawfectApi.clearSession();
-                requireSession();
-            }
-            // if the server is just unreachable we keep the person on the page
-        });
+    // (no extra request here: any page that loads data is told by the server if the login is no longer valid)
 })();

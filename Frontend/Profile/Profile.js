@@ -38,6 +38,11 @@
     }
 
     async function loadProfile() {
+        // show what we already know straight away, then refresh from the server
+        const known = PawfectApi.getUser();
+        if (known) {
+            fillForm(known);
+        }
         try {
             const data = await PawfectApi.request("/profile", { auth: true });
             PawfectApi.saveUser(data.user);

@@ -11,6 +11,9 @@
     //  - on your own computer (Live Server) it is the local PHP server;
     //  - on the live website it is your Render address. After you create the
     //    Render service, paste its address on the PRODUCTION line (no slash at the end).
+    // the folder this file is in (the Frontend folder), to find the login page from any page
+    const APP_ROOT = document.currentScript ? new URL(".", document.currentScript.src).href : "/";
+
     const LOCAL_API_URL = "http://127.0.0.1:8000";
     const PRODUCTION_API_URL = "https://pawfect-api.onrender.com";
     const API_URL = ["localhost", "127.0.0.1"].includes(window.location.hostname) ? LOCAL_API_URL : PRODUCTION_API_URL;
@@ -70,6 +73,7 @@
     function clearSession() {
         sessionStorage.removeItem(TOKEN_KEY);
         sessionStorage.removeItem(USER_KEY);
+        Object.keys(sessionStorage).filter(key => key.startsWith("pawfectCache:")).forEach(key => sessionStorage.removeItem(key));
         try {
             localStorage.removeItem(NAME_KEY);
         } catch (error) {
@@ -109,6 +113,13 @@
             // the server sent no JSON; keep data empty
         }
 
+        if (response.status === 401 && auth && !window.location.pathname.includes("/Login_Signup/")) {
+            // the login ran out (or the account was blocked): back to the login page
+            clearSession();
+            const here = window.location.pathname + window.location.search;
+            window.location.replace(new URL("Login_Signup/login.html", APP_ROOT).href + "?next=" + encodeURIComponent(here));
+        }
+
         if (!response.ok) {
             throw new ApiError(data.error || "Something went wrong. Please try again.", response.status, data);
         }
@@ -145,17 +156,19 @@
     };
 
     // pet <-> id
+    let namesFrom = null;   // while a fresh list is being translated, pet names come from it
+    const petList = () => namesFrom || cache.pets || [];
     const petName = id => {
-        const pet = (cache.pets || []).find(p => String(p.id) === String(id));
+        const pet = petList().find(p => String(p.id) === String(id));
         return pet ? pet.name : "";
     };
     const petId = item => {
         if (item.petId && isServerId(item.petId)) {
-            const stillThere = (cache.pets || []).some(p => String(p.id) === String(item.petId));
+            const stillThere = petList().some(p => String(p.id) === String(item.petId));
             if (stillThere && (!item.pet || petName(item.petId) === item.pet)) return Number(item.petId);
         }
         if (!item.pet || item.pet === "all") return null;
-        const pet = (cache.pets || []).find(p => p.name.toLowerCase() === String(item.pet).toLowerCase());
+        const pet = petList().find(p => p.name.toLowerCase() === String(item.pet).toLowerCase());
         return pet && isServerId(pet.id) ? Number(pet.id) : null;
     };
     const vetName = id => {
@@ -260,29 +273,99 @@
         box.textContent = message + "  (click to close)";
     }
 
-    /* ----- loading ----- */
+    /* ----- a saved copy of my data, so the next page appears instantly -----
+       It lives in this browser tab only (sessionStorage) and is thrown away at log out.
+       After a page is shown from the copy, the fresh data is fetched quietly for the next page. */
+    const storeKey = () => (PawfectApi.getUser() ? "pawfectCache:" + PawfectApi.getUser().id : null);
+
+    function readStore() {
+        try { return JSON.parse(sessionStorage.getItem(storeKey())) || null; } catch (error) { return null; }
+    }
+    function writeStore(store) {
+        try { sessionStorage.setItem(storeKey(), JSON.stringify(store)); } catch (error) { clearStore(); }
+    }
+    function clearStore() {
+        try { sessionStorage.removeItem(storeKey()); } catch (error) { /* nothing to clear */ }
+    }
+    // after a save: keep the copy in step (other lists mention pet names, so a pet change drops them)
+    function persist(name) {
+        const store = readStore() || { items: {}, vets: vets };
+        if (name === "pets") store.items = {};
+        store.items[name] = cache[name];
+        writeStore(store);
+    }
+
+    let pendingSaves = 0;
+
+    // the page's own name for a list -> the name the backend uses
+    const SERVER_NAME = { health: "health-records" };
+    const serverName = name => SERVER_NAME[name] || name;
+
+    async function fetchBundle(wanted) {
+        const data = await PawfectApi.request("/bundle?names=" + wanted.map(serverName).join(","), { auth: true });
+        if (data.user) PawfectApi.saveUser(data.user);
+        return data;
+    }
+
+    // server rows -> items in the page's own shape (without touching what the page is using)
+    function translate(data, wanted) {
+        const items = {};
+        namesFrom = data.pets.map(KINDS.pets.fromServer);
+        items.pets = namesFrom;
+        wanted.filter(name => name !== "pets").forEach(name => { items[name] = data[serverName(name)].map(KINDS[name].fromServer); });
+        namesFrom = null;
+        return items;
+    }
+
+    function useItems(items, wanted) {
+        wanted.forEach(name => {
+            cache[name] = items[name];
+            snapshot[name] = {};
+            cache[name].forEach(item => { snapshot[name][item.id] = JSON.stringify(KINDS[name].toServer(item)); });
+        });
+    }
+
+    async function refreshQuietly(wanted) {
+        try {
+            const data = await fetchBundle(wanted);
+            if (pendingSaves > 0) return;   // the person is saving something right now
+            const fresh = translate(data, wanted);
+            const store = readStore() || { items: {}, vets: [] };
+            let changed = false;
+            wanted.forEach(name => {
+                if (JSON.stringify(store.items[name]) !== JSON.stringify(fresh[name])) { store.items[name] = fresh[name]; changed = true; }
+            });
+            if (data.vets && JSON.stringify(store.vets) !== JSON.stringify(data.vets)) { store.vets = data.vets; changed = true; }
+            if (changed) writeStore(store);
+        } catch (error) {
+            // not shown: the page already works from its copy
+        }
+    }
+
     async function ready(names) {
         const wanted = Array.from(new Set(["pets", ...names]));   // pets always come first
+        const store = readStore();
+        const needVets = wanted.includes("appointments");
+
+        // 1. a saved copy exists: show the page right away, refresh quietly
+        if (store && wanted.every(name => Array.isArray(store.items[name])) && (!needVets || Array.isArray(store.vets))) {
+            vets = store.vets || vets;
+            useItems(store.items, wanted);
+            refreshQuietly(wanted);
+            return;
+        }
+
+        // 2. first time: ONE request for everything this page needs
         try {
-            const needVets = wanted.includes("appointments");
-            const [responses, vetResponse] = await Promise.all([
-                Promise.all(wanted.map(name => PawfectApi.request(KINDS[name].path, { auth: true }))),
-                needVets ? PawfectApi.request("/vets", { auth: true }) : Promise.resolve({ items: vets })
-            ]);
-            vets = vetResponse.items;
+            const data = await fetchBundle(wanted);
+            vets = data.vets || vets;
+            const items = translate(data, wanted);
+            useItems(items, wanted);
 
-            const rows = {};
-            wanted.forEach((name, index) => { rows[name] = responses[index].items; });
-
-            // pets first: the other lists look up pet names from them
-            cache.pets = rows.pets.map(KINDS.pets.fromServer);
-            wanted.filter(name => name !== "pets").forEach(name => {
-                cache[name] = rows[name].map(KINDS[name].fromServer);
-            });
-            wanted.forEach(name => {
-                snapshot[name] = {};
-                cache[name].forEach(item => { snapshot[name][item.id] = JSON.stringify(KINDS[name].toServer(item)); });
-            });
+            const saved = readStore() || { items: {}, vets: [] };
+            wanted.forEach(name => { saved.items[name] = items[name]; });
+            saved.vets = vets;
+            writeStore(saved);
         } catch (error) {
             banner("Could not load your data: " + error.message);
             throw error;
@@ -320,10 +403,12 @@
 
     function write(name, list) {
         cache[name] = list;
-        chain = chain.then(() => sync(name, list)).catch(error => {
+        pendingSaves++;
+        chain = chain.then(() => sync(name, list)).then(() => persist(name)).catch(error => {
             lastError = error;
+            clearStore();   // the next page loads from the server again
             banner("Could not save: " + error.message);
-        });
+        }).then(() => { pendingSaves--; });
     }
 
     // waits until everything is saved; throws if a save failed
@@ -395,7 +480,7 @@
         });
     }
 
-    window.PawfectData = { ready, read, write, flush, go, fillPets, fillVets, banner, imageToDataUrl };
+    window.PawfectData = { ready, read, write, flush, go, fillPets, fillVets, banner, imageToDataUrl, forget: clearStore };
 })();
 
 
@@ -440,6 +525,7 @@
             id: pet.id, name: pet.name, breed: pet.breed || pet.species, species: pet.species,
             age: parts.age, ageUnit: parts.ageUnit || "years", dob: pet.dob,
             gender: pet.gender || "", color: pet.colour || "", photo: pet.photo || "",
+            microchip: pet.microchip || "", description: pet.description || "",
             status: pet.status || "Healthy", health: pet.status === "Needs attention" ? "Needs attention" : "Good",
             weight: pet.weight === null || pet.weight === undefined ? undefined : pet.weight,
             vaccinations: vaccineRecords.length, vetVisits: visits.length,
@@ -459,6 +545,7 @@
         const body = { pet_id: Number(petId), recorded_on: date, weight_kg: Number(weight) };
         const path = existing && existing.id ? "/weights/" + existing.id : "/weights";
         const response = await PawfectApi.request(path, { method: existing && existing.id ? "PUT" : "POST", auth: true, body });
+        PawfectData.forget();   // the saved copy of my data is out of date now
         return { id: response.item.id, date: response.item.recorded_on, weight: response.item.weight_kg };
     }
 
@@ -468,11 +555,14 @@
             body: { pet_id: Number(petId), type: "vaccination", title: vaccine, record_date: given, next_due: due || null }
         });
         const row = response.item;
+        PawfectData.forget();
         return { id: row.id, vaccine: row.title, given: row.record_date, due: row.next_due || row.record_date };
     }
 
     async function updatePet(petId, fields) {
-        return (await PawfectApi.request("/pets/" + petId, { method: "PUT", auth: true, body: fields })).item;
+        const row = (await PawfectApi.request("/pets/" + petId, { method: "PUT", auth: true, body: fields })).item;
+        PawfectData.forget();
+        return row;
     }
 
     window.PawfectProfiles = { load, saveWeight, addVaccine, updatePet, ageParts, ageToDob };

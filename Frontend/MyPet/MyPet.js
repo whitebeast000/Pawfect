@@ -65,6 +65,10 @@ function renderPets(list) {
     });
 }
 
+if (petsContainer && PawfectData.read("pets").length === 0) {
+    petsContainer.innerHTML = '<p style="grid-column: 1 / -1; color: #8f6b64;">Loading your pets…</p>';
+}
+
 PawfectData.ready([]).then(function () {
     renderPets(PawfectData.read("pets").map(function (pet) {
         return {

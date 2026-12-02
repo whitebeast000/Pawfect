@@ -181,7 +181,7 @@ function renderWeightChart() {
         `${records.length} recorded measurements · Latest: ${latest.weight} kg`;
 }
 
-function renderProfile() {
+function renderProfileCore() {
     $("profile-title").textContent = currentPet.name;
     $("profile-name").textContent = currentPet.name;
     $("profile-subtitle").textContent = currentPet.gender
@@ -324,6 +324,102 @@ function updateTabLinks() {
 
     if (weightLink) weightLink.href = `../Health/WeightTracking/Weight.html${query}`;
     if (vaccinationLink) vaccinationLink.href = `../Health/Vaccination/Vaccination.html${query}`;
+}
+
+// ---------- pet switcher + "About" card ----------
+// (so the page is useful when it is opened from the menu: pick any of your pets)
+const profileStyle = document.createElement("style");
+profileStyle.textContent = `
+    .petprofile-switcher { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 22px; }
+    .petprofile-chip { padding: 8px 18px; border: 1.5px solid #8f6b64; border-radius: 999px; background: transparent;
+        color: #8f6b64; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none;
+        transition: background .2s, color .2s, transform .2s; }
+    .petprofile-chip:hover { background: rgba(143, 107, 100, .12); transform: translateY(-2px); }
+    .petprofile-chip.is-active { background: #8f6b64; color: #fff; }
+    .petprofile-chip-add { border-style: dashed; }
+    .petprofile-about { margin-top: 22px; padding: 24px; }
+    .petprofile-about h3 { margin: 0 0 14px; font-family: serif; font-size: 22px; font-weight: 600; }
+    .petprofile-about dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; margin: 0; }
+    .petprofile-about dt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; opacity: .7; }
+    .petprofile-about dd { margin: 4px 0 0; font-weight: 600; }
+    .petprofile-about p { margin: 16px 0 0; line-height: 1.6; }
+    .petprofile-about a { display: inline-block; margin-top: 14px; font-weight: 600; }
+`;
+document.head.appendChild(profileStyle);
+
+const switcher = document.createElement("nav");
+switcher.className = "petprofile-switcher";
+switcher.setAttribute("aria-label", "Choose a pet");
+document.querySelector(".petprofile-head").insertAdjacentElement("afterend", switcher);
+
+const about = document.createElement("section");
+about.className = "petprofile-card petprofile-about";
+about.id = "about-card";
+document.getElementById("overview").insertAdjacentElement("afterend", about);
+
+function escapeText(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function buildSwitcher() {
+    switcher.innerHTML = "";
+
+    Object.keys(pets).forEach(name => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "petprofile-chip" + (name === selectedKey ? " is-active" : "");
+        chip.textContent = name;
+        chip.addEventListener("click", () => switchPet(name));
+        switcher.appendChild(chip);
+    });
+
+    const add = document.createElement("a");
+    add.href = "../AddPet/addpet.html";
+    add.className = "petprofile-chip petprofile-chip-add";
+    add.textContent = "+ Add pet";
+    switcher.appendChild(add);
+}
+
+function switchPet(name) {
+    selectedKey = name;
+    currentPet = pets[name];
+
+    const url = new URL(location.href);
+    url.searchParams.set("pet", name);
+    url.searchParams.set("id", currentPet.id);
+    history.replaceState({}, "", url);
+
+    updateTabLinks();
+    renderProfile();
+}
+
+function renderAbout() {
+    const birthday = currentPet.dob
+        ? new Date(currentPet.dob + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+        : "";
+
+    const facts = [
+        ["Species", currentPet.species],
+        ["Gender", currentPet.gender],
+        ["Birthday", birthday],
+        ["Colour", currentPet.color],
+        ["Microchip no.", currentPet.microchip]
+    ];
+
+    about.innerHTML =
+        `<h3>About ${escapeText(currentPet.name)}</h3><dl>` +
+        facts.map(fact => `<div><dt>${fact[0]}</dt><dd>${escapeText(fact[1] || "—")}</dd></div>`).join("") +
+        "</dl>" +
+        (currentPet.description ? `<p>${escapeText(currentPet.description)}</p>` : "") +
+        `<a href="../AddPet/addpet.html?id=${currentPet.id}&from=profile&pet=${encodeURIComponent(currentPet.name)}">Edit all details and photo</a>`;
+}
+
+function renderProfile() {
+    renderProfileCore();
+    renderAbout();
+    buildSwitcher();
 }
 
 updateTabLinks();

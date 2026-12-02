@@ -21,6 +21,8 @@
         sessionStorage.removeItem("pawfectToken");
         sessionStorage.removeItem("pawfectUser");
         localStorage.removeItem("pawfect_user_name");
+        // forget the saved copy of my data too (important on a shared computer)
+        Object.keys(sessionStorage).filter(function (key) { return key.indexOf("pawfectCache:") === 0; }).forEach(function (key) { sessionStorage.removeItem(key); });
       } catch (error) {
         window.alert("Unable to end the demo session. Please try again.");
         return;
