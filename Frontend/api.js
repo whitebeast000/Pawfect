@@ -14,13 +14,39 @@
     // the folder this file is in (the Frontend folder), to find the login page from any page
     const APP_ROOT = document.currentScript ? new URL(".", document.currentScript.src).href : "/";
 
+    // Your Render server. Copy its address from the top of your service page in Render
+    // (no slash at the end). The website uses it everywhere, also while you work on your PC.
+    const PRODUCTION_API_URL = "https://pawfect-backend.onrender.com";
+
+    // Only if you start the backend yourself on your PC (php -S ...) and want to use that
+    // instead of Render: set this to true.
+    const USE_LOCAL_BACKEND = false;
     const LOCAL_API_URL = "http://127.0.0.1:8000";
-    const PRODUCTION_API_URL = "https://pawfect-api.onrender.com";
-    const API_URL = ["localhost", "127.0.0.1"].includes(window.location.hostname) ? LOCAL_API_URL : PRODUCTION_API_URL;
+
+    const API_URL = USE_LOCAL_BACKEND && ["localhost", "127.0.0.1"].includes(window.location.hostname)
+        ? LOCAL_API_URL
+        : PRODUCTION_API_URL;
 
     const TOKEN_KEY = "pawfectToken";      // the login token
     const USER_KEY = "pawfectUser";        // name, email, role ... of the logged-in user
     const NAME_KEY = "pawfect_user_name";  // the dashboard greeting already reads this one
+
+    // Render's free servers go to sleep when nobody uses them and need up to a minute to wake up.
+    // If an answer takes longer than 4 seconds, say so instead of looking frozen.
+    function showWakeNotice() {
+        if (document.getElementById("pawfect-wake-notice") || !document.body) return;
+        const box = document.createElement("div");
+        box.id = "pawfect-wake-notice";
+        box.setAttribute("role", "status");
+        box.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:5000;padding:12px 16px;text-align:center;" +
+            "background:#f6e6c8;color:#6b4a14;font:14px Arial,sans-serif;";
+        box.textContent = "Waking up the server… free hosting sleeps when it is not used. This can take up to a minute, please wait.";
+        document.body.appendChild(box);
+    }
+    function hideWakeNotice() {
+        const box = document.getElementById("pawfect-wake-notice");
+        if (box) box.remove();
+    }
 
     class ApiError extends Error {
         constructor(message, status, data = {}) {
@@ -90,6 +116,7 @@
         }
 
         let response;
+        const wakeTimer = setTimeout(showWakeNotice, 4000);
         try {
             response = await fetch(API_URL + path, {
                 method,
@@ -104,6 +131,9 @@
                 `3) Is API_URL in api.js correct?`
             );
             throw new ApiError("Could not reach the server. Check your internet and try again.", 0);
+        } finally {
+            clearTimeout(wakeTimer);
+            hideWakeNotice();
         }
 
         let data = {};
