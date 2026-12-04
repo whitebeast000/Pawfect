@@ -1,4 +1,5 @@
 <?php
+require __DIR__ . '/../src/bootstrap.php';
 declare(strict_types=1);
 
 // src/bootstrap.php - runs before every request:
