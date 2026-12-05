@@ -57,7 +57,7 @@
     }
 
     function getToken() {
-        return sessionStorage.getItem(TOKEN_KEY);
+        return localStorage.getItem(TOKEN_KEY);
     }
 
     // true if there is a token that has not expired yet
@@ -75,7 +75,7 @@
     }
 
     function saveUser(user) {
-        sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+        localStorage.setItem(USER_KEY, JSON.stringify(user));
         try {
             localStorage.setItem(NAME_KEY, user.name);
         } catch (error) {
@@ -84,19 +84,21 @@
     }
 
     function saveSession(data) {
-        sessionStorage.setItem(TOKEN_KEY, data.token);
+        localStorage.setItem(TOKEN_KEY, data.token);
         saveUser(data.user);
     }
 
     function getUser() {
         try {
-            return JSON.parse(sessionStorage.getItem(USER_KEY));
+            return JSON.parse(localStorage.getItem(USER_KEY));
         } catch (error) {
             return null;
         }
     }
 
     function clearSession() {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
         sessionStorage.removeItem(TOKEN_KEY);
         sessionStorage.removeItem(USER_KEY);
         Object.keys(sessionStorage).filter(key => key.startsWith("pawfectCache:")).forEach(key => sessionStorage.removeItem(key));

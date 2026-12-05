@@ -10,19 +10,30 @@
 (function () {
   "use strict";
 
-  var loginPage = new URL("Login_Signup/login.html", new URL(".", document.currentScript.src));
+  var frontendRoot = new URL(".", document.currentScript.src);
+  var loginPage = new URL("Login_Signup/login.html", frontendRoot);
   var ARTICLES_PAGE = "../Articles/Articles.html";
+
+  var currentUser = window.PawfectApi && PawfectApi.getUser();
+  var navList = document.querySelector(".nav-list ul");
+  if (currentUser && currentUser.role === "admin" && navList) {
+    var adminItem = document.createElement("li");
+    adminItem.className = "nav-list-item";
+    var adminIcon = document.createElement("i");
+    adminIcon.className = "bi bi-shield-lock";
+    var adminLink = document.createElement("a");
+    adminLink.href = new URL("Admin/Dashboard/Dashboard.html", frontendRoot).href;
+    adminLink.textContent = "Admin panel";
+    adminItem.append(adminIcon, adminLink);
+    navList.appendChild(adminItem);
+  }
 
   var logout = document.querySelector(".logout-btn");
   if (logout) {
     logout.addEventListener("click", function () {
       if (!window.confirm("Log out of PawCare?")) return;
       try {
-        sessionStorage.removeItem("pawfectToken");
-        sessionStorage.removeItem("pawfectUser");
-        localStorage.removeItem("pawfect_user_name");
-        // forget the saved copy of my data too (important on a shared computer)
-        Object.keys(sessionStorage).filter(function (key) { return key.indexOf("pawfectCache:") === 0; }).forEach(function (key) { sessionStorage.removeItem(key); });
+        PawfectApi.clearSession();
       } catch (error) {
         window.alert("Unable to end the demo session. Please try again.");
         return;

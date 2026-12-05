@@ -8,6 +8,8 @@
     const nameHeading = document.getElementById("profile-name");
     const saveButton = document.getElementById("save-changes");
     const passwordButton = document.getElementById("change-password");
+    const photoButton = document.getElementById("profile-pic-changer");
+    const profilePhoto = document.querySelector(".profile-img-container img");
 
     if (!form) {
         return;
@@ -35,6 +37,7 @@
         phoneInput.value = user.phone || "";
         cityInput.value = user.city || "";
         nameHeading.textContent = user.name || "";
+        profilePhoto.src = user.avatar_url || "../Images/nav_bottom.jfif";
     }
 
     async function loadProfile() {
@@ -80,6 +83,45 @@
             showStatus(error.message, true);
         } finally {
             saveButton.disabled = false;
+        }
+    });
+
+    const photoInput = document.createElement("input");
+    photoInput.type = "file";
+    photoInput.accept = "image/*";
+    photoInput.hidden = true;
+    document.body.appendChild(photoInput);
+
+    photoButton.addEventListener("click", () => photoInput.click());
+    photoInput.addEventListener("change", async () => {
+        const file = photoInput.files && photoInput.files[0];
+        if (!file) return;
+
+        photoButton.disabled = true;
+        try {
+            const avatarUrl = await PawfectData.imageToDataUrl(file);
+            if (avatarUrl.length > 400000) {
+                showStatus("That photo is too large. Choose a smaller image.", true);
+                return;
+            }
+            const data = await PawfectApi.request("/profile", {
+                method: "PUT",
+                auth: true,
+                body: {
+                    name: nameInput.value.trim(),
+                    phone: phoneInput.value.trim(),
+                    city: cityInput.value.trim(),
+                    avatar_url: avatarUrl
+                }
+            });
+            PawfectApi.saveUser(data.user);
+            fillForm(data.user);
+            showStatus("Your profile photo has been updated.");
+        } catch (error) {
+            showStatus(error.message, true);
+        } finally {
+            photoButton.disabled = false;
+            photoInput.value = "";
         }
     });
 

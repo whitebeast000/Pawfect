@@ -1,58 +1,87 @@
-// Vaccinations.js - every vaccination record, with overdue ones easy to find
-
 const vaccinationsBody = document.getElementById("vaccinationsBody");
 const searchInput = document.getElementById("searchInput");
 const statusFilter = document.getElementById("statusFilter");
+let vaccinations = [];
 
 function renderVaccinations() {
   const term = searchInput.value.trim().toLowerCase();
   const wantedStatus = statusFilter.value;
-
-  const records = AdminData.vaccinations.filter(record => {
-    const pet = findPet(record.pet_id);
-    const matchesText = [pet ? pet.name : "", record.vaccine_name].some(t => t.toLowerCase().includes(term));
-    const matchesStatus = wantedStatus === "all" || getVaccineStatus(record.next_due).label === wantedStatus;
-    return matchesText && matchesStatus;
+  const matchingRecords = vaccinations.filter(record => {
+    const text = `${record.pet_name} ${record.owner_name} ${record.vaccine_name}`.toLowerCase();
+    return text.includes(term) && (wantedStatus === "all" || getVaccineStatus(record.next_due).label === wantedStatus);
   });
 
-  if (records.length === 0) {
-    vaccinationsBody.innerHTML = `<tr><td colspan="6" class="empty">No vaccination records found.</td></tr>`;
+  vaccinationsBody.replaceChildren();
+  if (!matchingRecords.length) {
+    const row = document.createElement("tr");
+    const empty = createCell("No vaccination records found.", "", "empty");
+    empty.colSpan = 6;
+    row.appendChild(empty);
+    vaccinationsBody.appendChild(row);
     return;
   }
 
-  vaccinationsBody.innerHTML = records.map(record => {
-    const pet = findPet(record.pet_id);
-    const owner = pet ? findUser(pet.owner_id) : null;
-    const status = getVaccineStatus(record.next_due);
+  matchingRecords.forEach(record => {
+    const row = document.createElement("tr");
+    const petCell = document.createElement("td");
+    petCell.dataset.label = "Pet";
+    const pet = document.createElement("div");
+    pet.className = "cell-main";
+    pet.textContent = record.pet_name;
+    const owner = document.createElement("div");
+    owner.className = "cell-sub";
+    owner.textContent = record.owner_name;
+    petCell.append(pet, owner);
 
-        return `
-      <tr>
-        <td>
-          <div>
-            <div class="cell-main">${pet ? escapeHtml(pet.name) : "Removed pet"}</div>
-            <div class="cell-sub">${owner ? escapeHtml(owner.full_name) : "—"}</div>
-          </div>
-        </td>
-        <td data-label="Vaccine">${escapeHtml(record.vaccine_name)}</td>
-        <td data-label="Given">${formatDate(record.given_on)}</td>
-        <td data-label="Next due">${formatDate(record.next_due)}</td>
-        <td data-label="Status">${statusBadge(status.label, status.color)}</td>
-        <td><div class="row-actions">
-          <button class="btn btn-danger btn-small" data-id="${record.id}">Delete</button>
-        </div></td>
-      </tr>`;
-  }).join("");
+    const status = getVaccineStatus(record.next_due);
+    const statusCell = document.createElement("td");
+    statusCell.dataset.label = "Status";
+    statusCell.appendChild(createBadge(status.label, status.color));
+
+    const actions = document.createElement("td");
+    actions.dataset.label = "Actions";
+    const remove = document.createElement("button");
+    remove.className = "btn btn-danger btn-small";
+    remove.dataset.id = record.id;
+    remove.textContent = "Delete";
+    actions.appendChild(remove);
+
+    row.append(
+      petCell,
+      createCell(record.vaccine_name, "Vaccine"),
+      createCell(formatDate(record.given_on), "Given"),
+      createCell(formatDate(record.next_due), "Next due"),
+      statusCell,
+      actions
+    );
+    vaccinationsBody.appendChild(row);
+  });
 }
 
-vaccinationsBody.addEventListener("click", event => {
+async function loadVaccinations() {
+  try {
+    const data = await adminApi("/admin/vaccinations");
+    vaccinations = data.items;
+    renderVaccinations();
+  } catch (error) {
+    showAdminError(error, "Could not load vaccination records.");
+  }
+}
+
+vaccinationsBody.addEventListener("click", async event => {
   const button = event.target.closest("button[data-id]");
   if (!button) return;
-  if (!confirmAction("Delete this vaccination record?")) return;
+  const record = vaccinations.find(item => String(item.id) === button.dataset.id);
+  if (!record || !confirmAction("Delete this vaccination record?")) return;
 
-  AdminData.vaccinations = AdminData.vaccinations.filter(v => v.id !== Number(button.dataset.id));
-  renderVaccinations();
+  try {
+    await adminApi(`/admin/vaccinations/${encodeURIComponent(record.id)}`, { method: "DELETE" });
+    await loadVaccinations();
+  } catch (error) {
+    showAdminError(error, "Could not delete this vaccination record.");
+  }
 });
 
 searchInput.addEventListener("input", renderVaccinations);
 statusFilter.addEventListener("change", renderVaccinations);
-renderVaccinations();
+loadVaccinations();
