@@ -288,3 +288,12 @@
         transition: none;
     }
 }
+
+a[href], button:not(:disabled), [role="button"], select, label[for],
+input[type="submit"]:not(:disabled), input[type="button"]:not(:disabled),
+input[type="checkbox"], input[type="radio"], input[type="file"],
+summary, .Articles-list > li, .navbar-mobile-overlay,
+.petprofile-modal-backdrop, .vaccine-modal-backdrop,
+body > div[style*="position:fixed"] { cursor: pointer; }
+
+button:disabled, input:disabled, [aria-disabled="true"] { cursor: not-allowed; }
