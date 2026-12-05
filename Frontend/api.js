@@ -16,7 +16,7 @@
 
     // Your Render server. Copy its address from the top of your service page in Render
     // (no slash at the end). The website uses it everywhere, also while you work on your PC.
-    const PRODUCTION_API_URL = "https://pawfect-backend.onrender.com";
+    const PRODUCTION_API_URL = "https://pawfect-backend-jhse.onrender.com";
 
     // Only if you start the backend yourself on your PC (php -S ...) and want to use that
     // instead of Render: set this to true.

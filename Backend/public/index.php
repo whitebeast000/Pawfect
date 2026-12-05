@@ -5,6 +5,9 @@
 require __DIR__ . '/../src/bootstrap.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
+if ($method === 'HEAD') {
+    $method = 'GET';
+}
 $path   = '/' . trim((string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
 
 // Browsers send an OPTIONS "preflight" request before POST/PUT; just say OK.

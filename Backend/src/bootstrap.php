@@ -1,11 +1,12 @@
 <?php
-require __DIR__ . '/../src/bootstrap.php';
 declare(strict_types=1);
 
 // src/bootstrap.php - runs before every request:
 // loads settings, sets up CORS, and loads the helper classes.
 
 date_default_timezone_set('UTC');
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 
 // ---------- 1. Settings from the .env file (local development) ----------
 // On Render there is no .env file: you type the same settings in its dashboard.
@@ -43,14 +44,19 @@ require __DIR__ . '/Otp.php';
 require __DIR__ . '/Resources.php';
 
 // ---------- 3. CORS: which websites may call this API ----------
-$allowedOrigins = array_map('trim', explode(',', env('ALLOWED_ORIGINS', '')));
+$allowedOrigins = array_filter(array_map(
+    static fn (string $allowedOrigin): string => strtolower(rtrim(trim($allowedOrigin), '/')),
+    explode(',', env('ALLOWED_ORIGINS', ''))
+), static fn (string $allowedOrigin): bool => $allowedOrigin !== '');
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$normalizedOrigin = strtolower(rtrim(trim($origin), '/'));
 
-if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
+if ($normalizedOrigin !== '' && in_array($normalizedOrigin, $allowedOrigins, true)) {
     header("Access-Control-Allow-Origin: $origin");
     header('Vary: Origin');
     header('Access-Control-Allow-Headers: Content-Type, Authorization');
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    header('Access-Control-Max-Age: 86400');
 }
 
 header('Content-Type: application/json; charset=utf-8');
