@@ -7,6 +7,14 @@
     <link rel="stylesheet" href="login.css">
    <link rel="stylesheet" href="../Pages.css">
     <script src="../api.js"></script>
+   <script>
+       if (PawfectApi.isLoggedIn()) {
+           const page = PawfectApi.getUser()?.role === "admin"
+               ? "../Admin/Dashboard/Dashboard.html"
+               : "../Dashboard/Dashboard.html";
+           window.location.replace(new URL(page, window.location.href).href);
+       }
+   </script>
     <script src="login.js" defer></script>
     <title>Login</title>
 </head>

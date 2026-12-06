@@ -5,6 +5,9 @@
 require __DIR__ . '/../src/bootstrap.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
+if ($method === 'HEAD') {
+    $method = 'GET';
+}
 $path   = '/' . trim((string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
 
 // Browsers send an OPTIONS "preflight" request before POST/PUT; just say OK.
@@ -36,7 +39,26 @@ $routes = [
     'GET /articles'                   => 'content/articles.php',
     'GET /articles/{id}'              => 'content/articles.php',
 
-    // admin routes come next
+    'GET /admin/stats'                => 'admin/stats.php',
+    'GET /admin/reports'              => 'admin/reports.php',
+    'GET /admin/users'                => 'admin/users.php',
+    'PUT /admin/users/{id}'           => 'admin/users.php',
+    'DELETE /admin/users/{id}'        => 'admin/users.php',
+    'GET /admin/pets'                 => 'admin/pets.php',
+    'DELETE /admin/pets/{id}'         => 'admin/pets.php',
+    'GET /admin/appointments'         => 'admin/appointments.php',
+    'PUT /admin/appointments/{id}'    => 'admin/appointments.php',
+    'DELETE /admin/appointments/{id}' => 'admin/appointments.php',
+    'GET /admin/vaccinations'         => 'admin/vaccinations.php',
+    'DELETE /admin/vaccinations/{id}' => 'admin/vaccinations.php',
+    'GET /admin/articles'             => 'admin/articles.php',
+    'POST /admin/articles'            => 'admin/articles.php',
+    'PUT /admin/articles/{id}'        => 'admin/articles.php',
+    'DELETE /admin/articles/{id}'     => 'admin/articles.php',
+    'GET /admin/vets'                 => 'admin/vets.php',
+    'POST /admin/vets'                => 'admin/vets.php',
+    'PUT /admin/vets/{id}'            => 'admin/vets.php',
+    'DELETE /admin/vets/{id}'         => 'admin/vets.php',
 ];
 
 // pets, health, weights, appointments, care, reminders, diary: one engine (src/Resources.php)

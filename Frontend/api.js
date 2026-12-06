@@ -16,7 +16,7 @@
 
     // Your Render server. Copy its address from the top of your service page in Render
     // (no slash at the end). The website uses it everywhere, also while you work on your PC.
-    const PRODUCTION_API_URL = "https://pawfect-backend.onrender.com";
+    const PRODUCTION_API_URL = "https://pawfect-backend-jhse.onrender.com";
 
     // Only if you start the backend yourself on your PC (php -S ...) and want to use that
     // instead of Render: set this to true.
@@ -57,7 +57,7 @@
     }
 
     function getToken() {
-        return sessionStorage.getItem(TOKEN_KEY);
+        return localStorage.getItem(TOKEN_KEY);
     }
 
     // true if there is a token that has not expired yet
@@ -75,7 +75,7 @@
     }
 
     function saveUser(user) {
-        sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+        localStorage.setItem(USER_KEY, JSON.stringify(user));
         try {
             localStorage.setItem(NAME_KEY, user.name);
         } catch (error) {
@@ -84,19 +84,21 @@
     }
 
     function saveSession(data) {
-        sessionStorage.setItem(TOKEN_KEY, data.token);
+        localStorage.setItem(TOKEN_KEY, data.token);
         saveUser(data.user);
     }
 
     function getUser() {
         try {
-            return JSON.parse(sessionStorage.getItem(USER_KEY));
+            return JSON.parse(localStorage.getItem(USER_KEY));
         } catch (error) {
             return null;
         }
     }
 
     function clearSession() {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
         sessionStorage.removeItem(TOKEN_KEY);
         sessionStorage.removeItem(USER_KEY);
         Object.keys(sessionStorage).filter(key => key.startsWith("pawfectCache:")).forEach(key => sessionStorage.removeItem(key));

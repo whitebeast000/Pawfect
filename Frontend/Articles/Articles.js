@@ -3,17 +3,27 @@
 
 const container = document.getElementById("articles-container");
 const template = document.getElementById("article-template");
+const tabs = document.querySelector(".Articles-list");
+let articles = [];
 
-PawfectApi.request("/articles", { auth: true }).then(function (data) {
-    if (data.items.length === 0) {
+function renderArticles(category) {
+    container.replaceChildren();
+
+    const matchingArticles = category === "All"
+        ? articles
+        : articles.filter(article => article.category === category);
+
+    if (matchingArticles.length === 0) {
         const empty = document.createElement("p");
         empty.style.cssText = "grid-column: 1 / -1; color: #8f6b64;";
-        empty.textContent = "No articles have been published yet.";
+        empty.textContent = category === "All"
+            ? "No articles have been published yet."
+            : "No articles in this category yet.";
         container.appendChild(empty);
         return;
     }
 
-    data.items.forEach(article => {
+    matchingArticles.forEach(article => {
         const card = template.content.cloneNode(true);
 
         card.querySelector(".article-category").textContent = article.category;
@@ -27,25 +37,31 @@ PawfectApi.request("/articles", { auth: true }).then(function (data) {
         const link = `Article_details/ArticleDetails.html?id=${article.id}`;
         card.querySelector(".read-more").href = link;
 
-        // Make the entire article card clickable
         const articleCard = card.querySelector(".article-card");
-
         if (articleCard) {
             articleCard.style.cursor = "pointer";
-
-            articleCard.addEventListener("click", (event) => {
-
-                // Avoid interfering with links and buttons
-                if (event.target.closest("a, button")) {
-                    return;
-                }
-
+            articleCard.addEventListener("click", event => {
+                if (event.target.closest("a, button")) return;
                 window.location.href = link;
             });
         }
 
         container.appendChild(card);
     });
+}
+
+tabs.addEventListener("click", event => {
+    const tab = event.target.closest("li[id]");
+    if (!tab || !tabs.contains(tab)) return;
+
+    tabs.querySelectorAll("li").forEach(item => item.classList.toggle("active", item === tab));
+    renderArticles(tab.id === "all" ? "All" : tab.id);
+});
+
+PawfectApi.request("/articles", { auth: true }).then(function (data) {
+    articles = data.items;
+    const activeTab = tabs.querySelector("li.active");
+    renderArticles(activeTab && activeTab.id !== "all" ? activeTab.id : "All");
 }).catch(function (error) {
     PawfectData.banner("Could not load the articles: " + error.message);
 });

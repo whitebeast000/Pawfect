@@ -1,58 +1,99 @@
-// Dashboard.js - fills the stat cards, activity feed and latest users
-
 const statsRow = document.getElementById("statsRow");
 const activityList = document.getElementById("activityList");
 const latestUsersBody = document.getElementById("latestUsersBody");
+const activityIcons = {
+  user: "bi-person",
+  pet: "bi-heart",
+  appointment: "bi-calendar-check",
+  article: "bi-journal-text",
+  vaccination: "bi-shield-plus"
+};
 
-function showStats() {
+function renderStats(counts) {
   const stats = [
-    { icon: "bi-person",         number: AdminData.users.length,        label: "Users" },
-    { icon: "bi-heart",          number: AdminData.pets.length,         label: "Pets" },
-    { icon: "bi-calendar-check", number: AdminData.appointments.length, label: "Appointments" },
-    { icon: "bi-journal-text",   number: AdminData.articles.length,     label: "Articles" }
+    { key: "users", icon: "bi-person", label: "Users" },
+    { key: "pets", icon: "bi-heart", label: "Pets" },
+    { key: "appointments", icon: "bi-calendar-check", label: "Appointments" },
+    { key: "articles", icon: "bi-journal-text", label: "Articles" },
+    { key: "vaccinations", icon: "bi-shield-plus", label: "Vaccinations" }
   ];
 
-  statsRow.innerHTML = stats.map(s => `
-    <div class="card stat">
-      <div class="stat-icon"><i class="bi ${s.icon}"></i></div>
-      <div>
-        <div class="stat-number">${s.number}</div>
-        <div class="stat-label">${s.label}</div>
-      </div>
-    </div>
-  `).join("");
+  statsRow.replaceChildren();
+  stats.forEach(stat => {
+    const card = document.createElement("div");
+    card.className = "card stat";
+    const icon = document.createElement("div");
+    icon.className = "stat-icon";
+    const iconElement = document.createElement("i");
+    iconElement.className = `bi ${stat.icon}`;
+    icon.appendChild(iconElement);
+    const details = document.createElement("div");
+    const number = document.createElement("div");
+    number.className = "stat-number";
+    number.textContent = String(counts[stat.key] || 0);
+    const label = document.createElement("div");
+    label.className = "stat-label";
+    label.textContent = stat.label;
+    details.append(number, label);
+    card.append(icon, details);
+    statsRow.appendChild(card);
+  });
 }
 
-function showActivity() {
-  activityList.innerHTML = AdminData.activity.map(a => `
-    <div class="list-item">
-      <div class="list-icon"><i class="bi ${a.icon}"></i></div>
-      <div>
-        <div class="cell-main">${a.title}</div>
-        <div class="cell-sub">${a.detail} · ${a.time}</div>
-      </div>
-    </div>
-  `).join("");
+function renderActivity(activity) {
+  activityList.replaceChildren();
+  if (!activity.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "No recent activity.";
+    activityList.appendChild(empty);
+    return;
+  }
+
+  activity.forEach(item => {
+    const row = document.createElement("div");
+    row.className = "list-item";
+    const icon = document.createElement("div");
+    icon.className = "list-icon";
+    const iconElement = document.createElement("i");
+    iconElement.className = `bi ${activityIcons[item.kind] || "bi-clock"}`;
+    icon.appendChild(iconElement);
+    const details = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "cell-main";
+    title.textContent = item.title;
+    const time = document.createElement("div");
+    time.className = "cell-sub";
+    time.textContent = formatDate(item.at);
+    details.append(title, time);
+    row.append(icon, details);
+    activityList.appendChild(row);
+  });
 }
 
-function showLatestUsers() {
-  // newest four, by joined date
-  const latest = [...AdminData.users]
-    .sort((a, b) => new Date(b.joined_at) - new Date(a.joined_at))
-    .slice(0, 4);
-
-  latestUsersBody.innerHTML = latest.map(user => {
-    const petCount = AdminData.pets.filter(p => p.owner_id === user.id).length;
-    const isAdmin = user.role === "admin";
-    return `
-      <tr>
-        <td class="cell-main">${escapeHtml(user.full_name)}</td>
-        <td>${isAdmin ? "—" : petCount}</td>
-        <td>${statusBadge(isAdmin ? "Admin" : "Owner", "green")}</td>
-      </tr>`;
-  }).join("");
+function renderLatestUsers(users) {
+  latestUsersBody.replaceChildren();
+  users.forEach(user => {
+    const row = document.createElement("tr");
+    const nameCell = createCell(user.full_name, "Name", "cell-main");
+    const petsCell = createCell(user.role === "admin" ? "—" : user.pet_count, "Pets");
+    const roleCell = document.createElement("td");
+    roleCell.dataset.label = "Role";
+    roleCell.appendChild(createBadge(user.role === "admin" ? "Admin" : "Owner", "green"));
+    row.append(nameCell, petsCell, roleCell);
+    latestUsersBody.appendChild(row);
+  });
 }
 
-showStats();
-showActivity();
-showLatestUsers();
+async function loadDashboard() {
+  try {
+    const data = await adminApi("/admin/stats");
+    renderStats(data.counts);
+    renderActivity(data.activity);
+    renderLatestUsers(data.latest_users);
+  } catch (error) {
+    showAdminError(error, "Could not load the dashboard.");
+  }
+}
+
+loadDashboard();

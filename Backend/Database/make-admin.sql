@@ -1,0 +1,1 @@
+-- update profiles set role='admin' where email='YOUR_EMAIL';

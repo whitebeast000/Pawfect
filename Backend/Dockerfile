@@ -14,4 +14,4 @@ COPY . .
 ENV PHP_CLI_SERVER_WORKERS=4
 
 # Render gives us the port in $PORT
-CMD ["sh", "-c", "php -S 0.0.0.0:${PORT:-10000} -t public public/index.php"]
+CMD ["sh", "-c", "php bin/seed-if-empty.php || true; php -S 0.0.0.0:${PORT:-10000} -t public public/index.php"]

@@ -282,3 +282,10 @@ h1, h2, h3 {
         font-size: 12px;
     }
 }
+
+a[href], button:not(:disabled), [role="button"], select, label[for],
+input[type="submit"]:not(:disabled), input[type="button"]:not(:disabled),
+input[type="checkbox"], input[type="radio"], input[type="file"],
+summary { cursor: pointer; }
+
+button:disabled, input:disabled, [aria-disabled="true"] { cursor: not-allowed; }

@@ -1,72 +1,112 @@
-// Users.js - list, search, block/unblock and delete users
-
 const usersBody = document.getElementById("usersBody");
 const searchInput = document.getElementById("searchInput");
 const roleFilter = document.getElementById("roleFilter");
+let users = [];
 
 function renderUsers() {
   const term = searchInput.value.trim().toLowerCase();
   const role = roleFilter.value;
-
-  const users = AdminData.users.filter(user => {
-    const matchesText = user.full_name.toLowerCase().includes(term) || user.email.toLowerCase().includes(term);
-    const matchesRole = role === "all" || user.role === role;
-    return matchesText && matchesRole;
+  const matchingUsers = users.filter(user => {
+    const matchesText = `${user.full_name} ${user.email}`.toLowerCase().includes(term);
+    return matchesText && (role === "all" || user.role === role);
   });
 
-  if (users.length === 0) {
-    usersBody.innerHTML = `<tr><td colspan="6" class="empty">No users found.</td></tr>`;
+  usersBody.replaceChildren();
+  if (!matchingUsers.length) {
+    const row = document.createElement("tr");
+    const empty = createCell("No users found.", "", "empty");
+    empty.colSpan = 6;
+    row.appendChild(empty);
+    usersBody.appendChild(row);
     return;
   }
 
-  usersBody.innerHTML = users.map(user => {
-    const petCount = AdminData.pets.filter(p => p.owner_id === user.id).length;
-    const isAdmin = user.role === "admin";
-    const statusColor = user.status === "active" ? "green" : "red";
+  matchingUsers.forEach(user => {
+    const row = document.createElement("tr");
+    const nameCell = document.createElement("td");
+    nameCell.dataset.label = "Name";
+    const name = document.createElement("div");
+    name.className = "cell-main";
+    name.textContent = user.full_name;
+    const email = document.createElement("div");
+    email.className = "cell-sub";
+    email.textContent = user.email;
+    nameCell.append(name, email);
 
-    // the admin account can't be blocked or deleted from here
-    const actions = isAdmin ? "" : `
-      <button class="btn btn-outline btn-small" data-action="toggle" data-id="${user.id}">
-        ${user.status === "active" ? "Block" : "Unblock"}
-      </button>
-      <button class="btn btn-danger btn-small" data-action="delete" data-id="${user.id}">Delete</button>`;
+    const roleCell = createCell(user.role === "admin" ? "Admin" : "Owner", "Role");
+    const petsCell = createCell(user.role === "admin" ? "—" : user.pet_count, "Pets");
+    const joinedCell = createCell(formatDate(user.joined_at), "Joined");
+    const statusCell = document.createElement("td");
+    statusCell.dataset.label = "Status";
+    statusCell.appendChild(createBadge(
+      user.status === "active" ? "Active" : "Blocked",
+      user.status === "active" ? "green" : "red"
+    ));
 
-        return `
-      <tr>
-        <td>
-          <div>
-            <div class="cell-main">${escapeHtml(user.full_name)}</div>
-            <div class="cell-sub">${escapeHtml(user.email)}</div>
-          </div>
-        </td>
-        <td data-label="Role">${isAdmin ? "Admin" : "Owner"}</td>
-        <td data-label="Pets">${isAdmin ? "—" : petCount}</td>
-        <td data-label="Joined">${formatDate(user.joined_at)}</td>
-        <td data-label="Status">${statusBadge(user.status === "active" ? "Active" : "Blocked", statusColor)}</td>
-        <td><div class="row-actions">${actions}</div></td>
-      </tr>`;
-  }).join("");
+    const actionsCell = document.createElement("td");
+    actionsCell.dataset.label = "Actions";
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    if (user.role !== "admin" && user.id !== PawfectApi.getUser().id) {
+      const toggle = document.createElement("button");
+      toggle.className = "btn btn-outline btn-small";
+      toggle.dataset.action = "toggle";
+      toggle.dataset.id = user.id;
+      toggle.textContent = user.status === "active" ? "Block" : "Unblock";
+      const remove = document.createElement("button");
+      remove.className = "btn btn-danger btn-small";
+      remove.dataset.action = "delete";
+      remove.dataset.id = user.id;
+      remove.textContent = "Delete";
+      actions.append(toggle, remove);
+    }
+    actionsCell.appendChild(actions);
+    row.append(nameCell, roleCell, petsCell, joinedCell, statusCell, actionsCell);
+    usersBody.appendChild(row);
+  });
 }
 
-usersBody.addEventListener("click", event => {
+async function loadUsers() {
+  try {
+    const data = await adminApi("/admin/users");
+    users = data.items;
+    renderUsers();
+  } catch (error) {
+    showAdminError(error, "Could not load users.");
+  }
+}
+
+usersBody.addEventListener("click", async event => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
-
-  const user = findUser(Number(button.dataset.id));
+  const user = users.find(item => item.id === button.dataset.id);
+  if (!user) return;
 
   if (button.dataset.action === "toggle") {
-    user.status = user.status === "active" ? "blocked" : "active";
+    const status = user.status === "active" ? "blocked" : "active";
+    if (status === "blocked" && !confirmAction(`Block ${user.full_name}? They will be signed out immediately.`)) return;
+    try {
+      await adminApi(`/admin/users/${encodeURIComponent(user.id)}`, {
+        method: "PUT",
+        body: { status }
+      });
+      await loadUsers();
+    } catch (error) {
+      showAdminError(error, "Could not update this user.");
+    }
   }
 
   if (button.dataset.action === "delete") {
-    if (!confirmAction(`Delete ${user.full_name}? Their pets will be removed too.`)) return;
-    AdminData.users = AdminData.users.filter(u => u.id !== user.id);
-    AdminData.pets = AdminData.pets.filter(p => p.owner_id !== user.id);
+    if (!confirmAction(`Delete ${user.full_name}? Their pets and records will be removed too.`)) return;
+    try {
+      await adminApi(`/admin/users/${encodeURIComponent(user.id)}`, { method: "DELETE" });
+      await loadUsers();
+    } catch (error) {
+      showAdminError(error, "Could not delete this user.");
+    }
   }
-
-  renderUsers();
 });
 
 searchInput.addEventListener("input", renderUsers);
 roleFilter.addEventListener("change", renderUsers);
-renderUsers();
+loadUsers();
