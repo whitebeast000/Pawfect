@@ -18,7 +18,7 @@ PawfectData.ready(["diary"]).then(function () {
     if (entries.length === 0) {
         const empty = document.createElement("p");
         empty.style.cssText = "grid-column: 1 / -1; color: #8f6b64;";
-        empty.innerHTML = 'No diary entries yet. <a href="Add_Diary/Add_diary.html" style="text-decoration: none; color: #8FA9A5;" >Write your first one</a>.';
+        empty.innerHTML = 'No diary entries yet, <a href="Add_Diary/Add_diary.html" style="text-decoration: none; color: #3e6f68;" >Write your first one</a>.';
         container.appendChild(empty);
         return;
     }
