@@ -38,7 +38,7 @@
         phoneInput.value = user.phone || "";
         cityInput.value = user.city || "";
         nameHeading.textContent = user.name || "";
-        profilePhoto.src = user.avatar_url || "../Images/Avatar1.jpg";
+        profilePhoto.src = user.avatar_url || "../Images/Avatar1.png";
     }
 
     async function loadProfile() {
