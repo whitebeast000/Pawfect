@@ -1,3 +1,4 @@
+
 // Add_diary.js - the "new diary entry" form, saved on the backend
 (function () {
     "use strict";
