@@ -1,3 +1,4 @@
+
 // Diary.js - the pet diary cards, loaded from the backend
 
 const container = document.getElementById("pet-diary-container");
@@ -26,7 +27,7 @@ PawfectData.ready(["diary"]).then(function () {
     entries.forEach(function (entry) {
         const card = template.content.cloneNode(true);
 
-        card.querySelector(".pet-diary-image").src = entry.photo || "../Images/nav_bottom.jfif";
+        card.querySelector(".pet-diary-image").src = entry.photo || "../Images/avatar.jpg";
         card.querySelector(".pet-diary-category").textContent = moodLabel(entry.mood);
         card.querySelector(".pet-diary-title").textContent = entry.title;
         card.querySelector(".pet-diary-description").textContent = entry.text;

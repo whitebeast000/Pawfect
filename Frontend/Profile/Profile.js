@@ -1,3 +1,4 @@
+
 // Profile.js - loads the logged-in person's details from the backend and saves changes.
 (() => {
     const form = document.getElementById("user-profile");
@@ -37,7 +38,7 @@
         phoneInput.value = user.phone || "";
         cityInput.value = user.city || "";
         nameHeading.textContent = user.name || "";
-        profilePhoto.src = user.avatar_url || "../Images/nav_bottom.jfif";
+        profilePhoto.src = user.avatar_url || "../Images/Avatar1.jpg";
     }
 
     async function loadProfile() {
