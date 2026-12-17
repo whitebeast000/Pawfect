@@ -14,6 +14,15 @@
   var loginPage = new URL("Login_Signup/login.html", frontendRoot);
   var ARTICLES_PAGE = "../Articles/Articles.html";
 
+
+  // reminder alerts (beep + notification) on every logged-in page
+  if (!window.__pawfectAlerts && window.PawfectApi && PawfectApi.isLoggedIn()) {
+    window.__pawfectAlerts = true;
+    var alertScript = document.createElement("script");
+    alertScript.src = new URL("reminder-alerts.js", frontendRoot).href;
+    document.body.appendChild(alertScript);
+  }
+
   var currentUser = window.PawfectApi && PawfectApi.getUser();
   var navList = document.querySelector(".nav-list ul");
   if (currentUser && currentUser.role === "admin" && navList) {
